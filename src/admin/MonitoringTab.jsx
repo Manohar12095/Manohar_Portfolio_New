@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { getAdapter } from "../data/store";
 import { useContent } from "../context/ContentContext";
+import { fetchAllRows } from "../lib/supabaseHelpers";
 
 /** Formats seconds to e.g. "3m 24s" or "42s" */
 function formatDuration(sec) {
@@ -122,28 +123,20 @@ export default function MonitoringTab() {
         { data: msgData },
         { data: alertData },
       ] = await Promise.all([
-        supabase
-          .from("visitor_telemetry")
-          .select("*")
-          .order("last_active_at", { ascending: false })
-          .limit(100),
-        supabase
-          .from("contact_messages")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(50),
-        supabase
-          .from("security_alerts")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(50),
+        fetchAllRows(supabase, "visitor_telemetry", { orderBy: "last_active_at", ascending: false }),
+        fetchAllRows(supabase, "contact_messages", { orderBy: "created_at", ascending: false }),
+        fetchAllRows(supabase, "security_alerts", { orderBy: "created_at", ascending: false }),
       ]);
 
       const latency = Math.round(performance.now() - t0);
       if (telemErr) {
         setDbHealth({ state: "error", latencyMs: latency, error: telemErr.message });
       } else {
-        setTelemetry(telemData || []);
+        const rows = telemData || [];
+        setTelemetry(rows);
+        setSelectedVisitor((prev) =>
+          prev ? rows.find((r) => r.session_id === prev.session_id) || prev : null
+        );
         setDbHealth({ state: "connected", latencyMs: latency });
       }
       if (msgData) setMessages(msgData);
@@ -151,7 +144,7 @@ export default function MonitoringTab() {
         // Exclude Super User (Manohar) from intrusion alerts
         const nonSuperAlerts = alertData.filter((a) => {
           const name = (a.visitor_name || "").trim().toLowerCase();
-          return name !== "manohar" && !name.includes("manoharorignal") && !name.includes("pvcmanohar");
+          return name !== "manohar" && name !== "manoharorignal" && name !== "pvcmanohar" && !name.includes("manoharorignal") && !name.includes("pvcmanohar");
         });
         setSecurityAlerts(nonSuperAlerts);
       }
@@ -716,6 +709,7 @@ export default function MonitoringTab() {
               <thead>
                 <tr>
                   <th>Visitor Name</th>
+                  <th>Logins</th>
                   <th>Status</th>
                   <th>Last Active</th>
                   <th>Time Spent</th>
@@ -729,6 +723,7 @@ export default function MonitoringTab() {
                 {filtered.map((v) => {
                   const pages = Array.isArray(v.pages_viewed) ? v.pages_viewed : [];
                   const actions = Array.isArray(v.actions) ? v.actions : [];
+                  const loginCount = Math.max(1, Number(v.login_count) || 1);
                   const isRecent = Date.now() - new Date(v.last_active_at).getTime() < 3 * 60 * 1000;
                   const isThreat = v.threat_level === "alert" || v.threat_level === "critical";
 
@@ -744,6 +739,11 @@ export default function MonitoringTab() {
                           <strong>{v.visitor_name}</strong>
                           {isThreat && <span className="adm-threat-badge">🚨 THREAT</span>}
                         </div>
+                      </td>
+                      <td>
+                        <span className="adm-mon-badge adm-mon-badge-soft">
+                          {loginCount}x
+                        </span>
                       </td>
                       <td>
                         {isRecent ? (
@@ -969,6 +969,38 @@ export default function MonitoringTab() {
               </button>
             </div>
             <div className="adm-mon-modal-body">
+              {/* Login History Entries */}
+              {Array.isArray(selectedVisitor.login_history) && selectedVisitor.login_history.length > 0 && (
+                <div className="adm-mon-detail-section">
+                  <strong style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.95rem", marginBottom: 8 }}>
+                    <Activity size={16} /> Login History ({selectedVisitor.login_history.length} {selectedVisitor.login_history.length === 1 ? "Entry" : "Entries"}):
+                  </strong>
+                  <div className="adm-login-history-list">
+                    {selectedVisitor.login_history.map((entry, idx, arr) => (
+                      <div key={idx} className="adm-login-entry-card">
+                        <div className="adm-login-entry-head">
+                          <div className="adm-login-entry-title">
+                            <span className="adm-login-num-pill">Login #{entry.login_number || arr.length - idx}</span>
+                            <span className={`adm-login-source-pill ${String(entry.source || "").toLowerCase().includes("admin") ? "is-admin" : ""}`}>
+                              {entry.source || "Portfolio Gate"}
+                            </span>
+                          </div>
+                          <span className="adm-login-entry-time">
+                            {entry.login_time ? new Date(entry.login_time).toLocaleString() : "N/A"}
+                          </span>
+                        </div>
+                        <div className="adm-login-entry-meta">
+                          <span><strong>Device:</strong> {entry.device_type || "N/A"} · {entry.os || "N/A"} · {entry.browser || "N/A"}</span>
+                          <span><strong>Screen:</strong> {entry.screen_resolution || "N/A"}</span>
+                          <span><strong>Network:</strong> {entry.network_type || "unknown"} ({entry.downlink_speed || "N/A"})</span>
+                          {entry.entry_path && <span><strong>Path:</strong> <code>{entry.entry_path}</code></span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* User Actions & Click Stream Report */}
               <div className="adm-mon-detail-section">
                 <strong style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.95rem" }}>
@@ -980,7 +1012,7 @@ export default function MonitoringTab() {
                   </p>
                 ) : (
                   <div className="adm-mon-actions-stream">
-                    {(selectedVisitor.actions || []).map((act, idx) => (
+                    {[...(selectedVisitor.actions || [])].reverse().map((act, idx) => (
                       <div key={idx} className={`adm-action-item is-${act.type}`}>
                         <div className="adm-action-meta">
                           <span className="adm-action-time">{timeAgo(act.time)}</span>
@@ -1010,7 +1042,11 @@ export default function MonitoringTab() {
 
               {/* Technical Device Snapshot */}
               <div className="adm-mon-detail-row">
-                <span>Login Timestamp</span>
+                <span>Total Login Entries</span>
+                <strong>{Math.max(1, Number(selectedVisitor.login_count) || 1)}x</strong>
+              </div>
+              <div className="adm-mon-detail-row">
+                <span>First Login Timestamp</span>
                 <span>{new Date(selectedVisitor.login_time).toLocaleString()}</span>
               </div>
               <div className="adm-mon-detail-row">

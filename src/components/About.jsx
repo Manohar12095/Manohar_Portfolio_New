@@ -11,6 +11,15 @@ export default function About({ projectCount }) {
     content: { about, site },
   } = useContent();
   const years = Math.max(1, new Date().getFullYear() - startYear);
+  const displayedProjects =
+    about.projectCountOverride && String(about.projectCountOverride).trim()
+      ? String(about.projectCountOverride).trim()
+      : projectCount;
+  const displayedYears =
+    about.codingYears && String(about.codingYears).trim()
+      ? String(about.codingYears).trim()
+      : `${years}+`;
+
   return (
     <section id="about" className="section container">
       <div className="about-grid">
@@ -18,11 +27,11 @@ export default function About({ projectCount }) {
           <SmartImage src={about.photo} alt={`${site.name} at work`} label="Your second photo" className="about-img" />
           <ul className="stat-stack">
             <li>
-              <b>{projectCount}</b>
+              <b>{displayedProjects}</b>
               <span>projects</span>
             </li>
             <li>
-              <b>{years}+</b>
+              <b>{displayedYears}</b>
               <span>years coding</span>
             </li>
           </ul>
