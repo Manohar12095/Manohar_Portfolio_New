@@ -4,18 +4,30 @@ import { recordVisitorLogin, logVisitorAction } from "../lib/telemetry";
 export default function WelcomeGate({ onEnter }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const trimmed = name.trim();
     if (!trimmed || trimmed.length < 2) {
       setError("Please enter your name (at least 2 characters) to explore the portfolio");
       return;
     }
     setError("");
-    recordVisitorLogin(trimmed);
-    logVisitorAction(`Visitor unlocked portfolio with name: ${trimmed}`, "login");
-    onEnter(trimmed);
+    setSubmitting(true);
+    try {
+      // Wait briefly (max 2.5s safety timeout) so `<username>(2)` disambiguation resolves cleanly
+      const loginResult = await Promise.race([
+        recordVisitorLogin(trimmed, { forceCount: true }),
+        new Promise((resolve) => setTimeout(() => resolve({ name: trimmed }), 2500)),
+      ]);
+      const finalName = loginResult?.name || trimmed;
+      logVisitorAction(`Visitor unlocked portfolio with name: ${finalName}`, "login");
+      onEnter(finalName);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -72,9 +84,9 @@ export default function WelcomeGate({ onEnter }) {
           <button
             type="submit"
             className="welcome-gate-btn"
-            disabled={name.trim().length < 2}
+            disabled={name.trim().length < 2 || submitting}
           >
-            ENTER PORTFOLIO →
+            {submitting ? "ENTERING..." : "ENTER PORTFOLIO →"}
           </button>
         </form>
       </div>

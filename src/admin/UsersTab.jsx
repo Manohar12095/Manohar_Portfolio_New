@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { getAdapter } from "../data/store";
 import { BLOCK_DURATIONS, enforceVisitorBlock, releaseVisitorBlock } from "../lib/blocking";
+import { fetchAllRows } from "../lib/supabaseHelpers";
 
 export default function UsersTab({ currentUserEmail, currentUserRole }) {
   const [telemetry, setTelemetry] = useState([]);
@@ -35,14 +36,23 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
     if (!isBackground) setLoading(true);
     try {
       const [telRes, secRes, blkRes] = await Promise.all([
-        supabase.from("visitor_telemetry").select("*").order("last_active_at", { ascending: false }).limit(500),
-        supabase.from("security_alerts").select("*").order("created_at", { ascending: false }).limit(500),
-        supabase.from("visitor_blocks").select("*").eq("is_active", true).order("created_at", { ascending: false }).limit(200)
+        fetchAllRows(supabase, "visitor_telemetry", { orderBy: "last_active_at", ascending: false }),
+        fetchAllRows(supabase, "security_alerts", { orderBy: "created_at", ascending: false }),
+        fetchAllRows(supabase, "visitor_blocks", {
+          eqFilters: [["is_active", true]],
+          orderBy: "created_at",
+          ascending: false,
+        }),
       ]);
-      setTelemetry(telRes.data || []);
+      const latestTelemetry = telRes.data || [];
+      setTelemetry(latestTelemetry);
+      // Keep open detail dossier synced live on background updates
+      setSelectedUser((prev) =>
+        prev ? latestTelemetry.find((u) => u.session_id === prev.session_id) || prev : null
+      );
       const nonSuperSec = (secRes.data || []).filter((a) => {
         const name = (a.visitor_name || "").trim().toLowerCase();
-        return name !== "manohar" && !name.includes("manoharorignal") && !name.includes("pvcmanohar");
+        return name !== "manohar" && name !== "manoharorignal" && name !== "pvcmanohar" && !name.includes("manoharorignal") && !name.includes("pvcmanohar");
       });
       setSecurityAlerts(nonSuperSec);
       setBlocksList(blkRes.data || []);
@@ -310,6 +320,7 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                   </div>
 
                   <div className="adm-user-card-bottom">
+                    <span><Activity size={12} /> {Math.max(1, Number(u.login_count) || 1)}x {Number(u.login_count) === 1 ? "login" : "logins"}</span>
                     <span><Clock size={12} /> {u.duration_seconds || 0}s ({formatDuration(u.duration_seconds)})</span>
                     <span><Eye size={12} /> {(u.pages_viewed || []).length} pages</span>
                     <span><MousePointer size={12} /> {(u.actions || []).length} actions</span>
@@ -329,6 +340,9 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     <h2 style={{ margin: 0 }}>{selectedUser.visitor_name || "Anonymous Visitor"}</h2>
+                    <span className="adm-badge-logins">
+                      <Activity size={12} /> {Math.max(1, Number(selectedUser.login_count) || 1)}x Total {Number(selectedUser.login_count) === 1 ? "Entry" : "Entries"}
+                    </span>
                     {isSelectedUserBlocked ? (
                       <span className="adm-badge-blocked" style={{ fontSize: "12px", padding: "4px 10px" }}>
                         <Ban size={13} /> ACCESS RESTRICTED ({selectedUserActiveBlock?.duration_type?.toUpperCase() || "BLOCKED"})
@@ -451,6 +465,7 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                 <h4>Personal, Device & Network Information</h4>
                 <div className="adm-detail-grid">
                   <div><strong>Full Name:</strong> {selectedUser.visitor_name || "Anonymous Visitor"}</div>
+                  <div><strong>Total Login Entries:</strong> {Math.max(1, Number(selectedUser.login_count) || 1)}</div>
                   <div><strong>Device Type:</strong> {selectedUser.device_type || "N/A"}</div>
                   <div><strong>Operating System:</strong> {selectedUser.os || "N/A"}</div>
                   <div><strong>Browser:</strong> {selectedUser.browser || "N/A"}</div>
@@ -464,6 +479,66 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                   <div><strong>Referrer Source:</strong> {selectedUser.referrer || "Direct Visit"}</div>
                   <div><strong>First Arrived:</strong> {new Date(selectedUser.login_time).toLocaleString()}</div>
                   <div><strong>Last Active:</strong> {new Date(selectedUser.last_active_at).toLocaleString()}</div>
+                  {selectedUser.device_id && <div><strong>Device Key:</strong> <code>{selectedUser.device_id}</code></div>}
+                </div>
+              </div>
+
+              {/* Complete Per-Login Entry History */}
+              <div className="adm-detail-section">
+                <h4>
+                  Login History &amp; Entry Details ({Math.max(1, Array.isArray(selectedUser.login_history) ? selectedUser.login_history.length : 1)} {Array.isArray(selectedUser.login_history) && selectedUser.login_history.length === 1 ? "Entry" : "Entries"})
+                </h4>
+                <div className="adm-login-history-list">
+                  {(Array.isArray(selectedUser.login_history) && selectedUser.login_history.length > 0
+                    ? selectedUser.login_history
+                    : [
+                        {
+                          login_number: Math.max(1, Number(selectedUser.login_count) || 1),
+                          login_time: selectedUser.login_time,
+                          device_type: selectedUser.device_type,
+                          os: selectedUser.os,
+                          browser: selectedUser.browser,
+                          screen_resolution: selectedUser.screen_resolution,
+                          viewport_size: selectedUser.viewport_size,
+                          timezone: selectedUser.timezone,
+                          language: selectedUser.language,
+                          network_type: selectedUser.network_type,
+                          downlink_speed: selectedUser.downlink_speed,
+                          referrer: selectedUser.referrer,
+                          source: "Recorded Visit",
+                        },
+                      ]
+                  ).map((entry, idx, arr) => (
+                    <div key={idx} className="adm-login-entry-card">
+                      <div className="adm-login-entry-head">
+                        <div className="adm-login-entry-title">
+                          <span className="adm-login-num-pill">
+                            Login #{entry.login_number || arr.length - idx}
+                          </span>
+                          <span className={`adm-login-source-pill ${String(entry.source || "").toLowerCase().includes("admin") ? "is-admin" : ""}`}>
+                            {entry.source || "Portfolio Gate"}
+                          </span>
+                          {entry.os === "Linux" && (
+                            <span style={{ background: "#2563eb", color: "#fff", padding: "1px 6px", borderRadius: "4px", fontSize: "10px", fontWeight: 800 }}>
+                              LINUX
+                            </span>
+                          )}
+                        </div>
+                        <span className="adm-login-entry-time">
+                          <Calendar size={12} /> {entry.login_time ? new Date(entry.login_time).toLocaleString() : "N/A"}
+                        </span>
+                      </div>
+                      <div className="adm-login-entry-meta">
+                        <span><strong>Device:</strong> {entry.device_type || "N/A"} · {entry.os || "N/A"} · {entry.browser || "N/A"}</span>
+                        <span><strong>Screen / Viewport:</strong> {entry.screen_resolution || "N/A"} / {entry.viewport_size || "N/A"}</span>
+                        <span><strong>Network:</strong> {entry.network_type || "unknown"} ({entry.downlink_speed || "N/A"})</span>
+                        <span><strong>Timezone / Lang:</strong> {entry.timezone || "N/A"} ({entry.language || "N/A"})</span>
+                        {entry.entry_path && <span><strong>Entry URL:</strong> <code>{entry.entry_path}</code></span>}
+                        {entry.referrer && <span><strong>Referrer:</strong> {entry.referrer}</span>}
+                        {entry.duration_seconds > 0 && <span><strong>Session Duration:</strong> {formatDuration(entry.duration_seconds)}</span>}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -484,13 +559,13 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                   {(selectedUser.actions || []).length === 0 ? (
                     <p className="adm-subtle">No clicks logged yet.</p>
                   ) : (
-                    (selectedUser.actions || []).map((act, idx) => (
+                    [...(selectedUser.actions || [])].reverse().map((act, idx) => (
                       <div key={idx} className="adm-action-item">
                         <span className="adm-action-dot" />
                         <div className="adm-action-info">
                           <strong>{act.label}</strong>
                           <span className="adm-action-meta">
-                            {act.type} · {act.path || ""} · {act.time ? new Date(act.time).toLocaleTimeString() : ""}
+                            {act.type} · {act.path || ""} · {act.time ? new Date(act.time).toLocaleString() : ""}
                           </span>
                         </div>
                       </div>

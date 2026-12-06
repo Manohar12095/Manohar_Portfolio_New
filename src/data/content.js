@@ -54,6 +54,8 @@ export const hero = {
 export const about = {
   heading: "A student who ships real apps.",
   photo: "/images/about.jpg", // ✎ a second, more casual photo (3:4)
+  projectCountOverride: "", // optional override shown on About photo card (e.g. "35+"); leave blank to auto-count
+  codingYears: "", // optional override shown on About photo card (e.g. "3+"); leave blank to auto-calculate since 2024
   paragraphs: [
     "I'm a third-year Computer Science Engineering student at Kamaraj College of Engineering & Technology, Madurai, originally from Tirunelveli. I started coding in 2024 and have since built web apps with React and Vercel, mobile apps in Flutter and Kotlin, and tools that use AI agents.",
     "Outside of code I edit photos and videos, design brand identities, and fix computers, so I care about how a product looks as much as how it runs.",

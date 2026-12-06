@@ -91,7 +91,7 @@ export const TABS = [
     id: "about",
     label: "About",
     icon: "user",
-    blurb: "Your story, quick facts, and what you do.",
+    blurb: "Your story, Projects & Years of coding stat badges, quick facts, and what you do.",
     blocks: [
       {
         title: "About",
@@ -100,6 +100,18 @@ export const TABS = [
           text("heading", "Heading"),
           image("photo", "Photo", { help: "3:4 portrait. Google Drive links work." }),
           strings("paragraphs", "Paragraphs", { itemType: "textarea", addLabel: "Add paragraph" }),
+        ],
+      },
+      {
+        title: "Photo Stat Badges (Projects & Years of Coding)",
+        path: ["about"],
+        fields: [
+          text("projectCountOverride", "Projects count", {
+            help: "Shown on the About photo badge (e.g. 32 or 35+). Leave empty to auto-count from your Projects list.",
+          }),
+          text("codingYears", "Years of coding", {
+            help: "Shown on the About photo badge (e.g. 2+ or 3+). Leave empty to auto-calculate since 2024.",
+          }),
         ],
       },
       {

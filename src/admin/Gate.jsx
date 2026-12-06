@@ -90,8 +90,18 @@ export default function Gate({ onUnlock }) {
       }
 
       startSession();
+      try {
+        window.sessionStorage.setItem("portfolio.auth_email", cleanEmail);
+        if (isOwner) {
+          window.localStorage.setItem("portfolio.super_user", "true");
+          window.sessionStorage.setItem("portfolio.super_user", "true");
+          window.sessionStorage.setItem("portfolio.auth_role", "superuser");
+        }
+      } catch {
+        /* ignore */
+      }
       const adminUser = cleanEmail.split("@")[0] || "Admin";
-      recordVisitorLogin(adminUser);
+      await recordVisitorLogin(adminUser, { isAdmin: true, email: cleanEmail, forceCount: true });
       onUnlock();
     } catch (err) {
       const errMsg = err.message || "Invalid email or password.";
