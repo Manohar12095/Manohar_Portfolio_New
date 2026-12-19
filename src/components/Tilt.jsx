@@ -1,17 +1,12 @@
 import { useRef } from "react";
 
 /**
- * 3D tilt on hover (60 FPS rAF-throttled, zero reflow on touch devices).
+ * 3D tilt on hover (60 FPS rAF-throttled, touch-safe). Children can use
+ * `transform: translateZ(...)` to pop out while hovering.
  */
 export default function Tilt({ children, max = 7, glare = true, className = "", as: Tag = "div", ...rest }) {
   const ref = useRef(null);
   const rafRef = useRef(0);
-  const rectRef = useRef(null);
-
-  const onEnter = (e) => {
-    if (e.pointerType === "touch" || max === 0) return;
-    if (ref.current) rectRef.current = ref.current.getBoundingClientRect();
-  };
 
   const onMove = (e) => {
     if (e.pointerType === "touch" || max === 0) return;
@@ -22,8 +17,7 @@ export default function Tilt({ children, max = 7, glare = true, className = "", 
     if (rafRef.current) return;
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = 0;
-      const r = rectRef.current || el.getBoundingClientRect();
-      rectRef.current = r;
+      const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const px = Math.min(1, Math.max(0, (x - r.left) / r.width));
       const py = Math.min(1, Math.max(0, (y - r.top) / r.height));
@@ -40,7 +34,6 @@ export default function Tilt({ children, max = 7, glare = true, className = "", 
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
     }
-    rectRef.current = null;
     const el = ref.current;
     if (!el) return;
     el.style.setProperty("--rx", "0deg");
@@ -49,14 +42,7 @@ export default function Tilt({ children, max = 7, glare = true, className = "", 
   };
 
   return (
-    <Tag
-      ref={ref}
-      className={`tilt ${className}`}
-      onPointerEnter={onEnter}
-      onPointerMove={onMove}
-      onPointerLeave={onLeave}
-      {...rest}
-    >
+    <Tag ref={ref} className={`tilt ${className}`} onPointerMove={onMove} onPointerLeave={onLeave} {...rest}>
       {children}
       {glare ? <span className="tilt-glare" aria-hidden="true" /> : null}
     </Tag>

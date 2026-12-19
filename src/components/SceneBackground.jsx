@@ -5,18 +5,26 @@ import { prefersReducedMotion } from "../hooks/useMotion";
 import { useContent } from "../context/ContentContext";
 
 /* ----------------------------------------------------------------------------
-   THE 3D SCENE (60 FPS GPU-OPTIMIZED)
-   - Fixed WebGL canvas behind the page with zero forced DOM reflow in useFrame
-   - Fast meshStandardMaterial shaders & balanced geometry tessellation
-   - Automatically pauses rendering when the browser tab is hidden
+   THE 3D SCENE
+   • Fixed WebGL canvas behind the whole page running smoothly at 60 FPS.
+   • Glossy glass geometric field + deep wireframe silhouettes along scroll.
+   • Multi-layer animated 3D particle system (deep stardust, colorful bokeh orbs,
+     and interactive hero vortex swarm).
+   • Hero orbital halo (3 rings + 4 glossy satellites) locked onto #hero-photo
+     via MutationObserver + ResizeObserver (zero forced DOM reflow per frame).
    -------------------------------------------------------------------------- */
 
 const CONFIG = {
   travel: 24,
-  shapeCountDesktop: 16,
-  shapeCountMobile: 8,
-  particles: 150,
-  ghostCount: 8,
+  shapeCountDesktop: 20,
+  shapeCountMobile: 10,
+  ghostCount: 10,
+  starParticlesDesktop: 280,
+  starParticlesMobile: 140,
+  orbParticlesDesktop: 160,
+  orbParticlesMobile: 80,
+  vortexParticlesDesktop: 110,
+  vortexParticlesMobile: 55,
   density: { low: 0.6, normal: 1, high: 1.5 },
 };
 
@@ -55,23 +63,44 @@ function Geometry({ kind }) {
     case "oct":
       return <octahedronGeometry args={[1, 0]} />;
     case "torus":
-      return <torusGeometry args={[1, 0.34, 14, 36]} />;
+      return <torusGeometry args={[1, 0.34, 18, 48]} />;
     case "knot":
-      return <torusKnotGeometry args={[0.75, 0.24, 56, 10]} />;
+      return <torusKnotGeometry args={[0.75, 0.24, 96, 14]} />;
     case "box":
       return <boxGeometry args={[1.3, 1.3, 1.3]} />;
     case "dodeca":
       return <dodecahedronGeometry args={[1, 0]} />;
     default:
-      return <sphereGeometry args={[0.85, 20, 20]} />;
+      return <sphereGeometry args={[0.85, 32, 32]} />;
   }
 }
 
+/** Rough brightness (0 = black, 1 = white) of a #rrggbb colour. */
 function luma(hex) {
   const n = parseInt(String(hex).replace("#", ""), 16);
   if (!Number.isFinite(n)) return 0.5;
   const f = (v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : (v / 255 + 0.055) / 1.055 ** 2.4);
   return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+}
+
+/** Soft circular radial glow sprite so 3D particles render as glowing spheres instead of sharp squares. */
+function createGlowSprite() {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  grad.addColorStop(0.28, "rgba(255, 255, 255, 0.85)");
+  grad.addColorStop(0.65, "rgba(255, 255, 255, 0.25)");
+  grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function Shape({ s, reduced }) {
@@ -82,22 +111,24 @@ function Shape({ s, reduced }) {
     const m = ref.current;
     m.rotation.x += clampedDt * s.rot[0];
     m.rotation.y += clampedDt * s.rot[1];
-    m.position.y = s.pos[1] + Math.sin(state.clock.elapsedTime * s.speed + s.phase) * 0.25;
+    m.position.y = s.pos[1] + Math.sin(state.clock.elapsedTime * s.speed + s.phase) * 0.28;
   });
   return (
     <mesh ref={ref} position={s.pos} scale={s.scale} rotation={s.rotation}>
       <Geometry kind={s.kind} />
       {s.wire ? (
-        <meshBasicMaterial color={s.color} wireframe transparent opacity={s.ghost ? s.opacity : 0.26} />
+        <meshBasicMaterial color={s.color} wireframe transparent opacity={s.ghost ? s.opacity : 0.28} />
       ) : (
-        <meshStandardMaterial
+        <meshPhysicalMaterial
           color={s.color}
           emissive={s.color}
-          emissiveIntensity={0.3}
-          roughness={0.22}
-          metalness={0.08}
+          emissiveIntensity={0.34}
+          roughness={0.18}
+          metalness={0.04}
+          clearcoat={1}
+          clearcoatRoughness={0.1}
           transparent
-          opacity={0.82}
+          opacity={0.8}
         />
       )}
     </mesh>
@@ -120,33 +151,33 @@ function ShapeField({ reduced, palette, density, accent }) {
       const side = i % 2 === 0 ? -1 : 1;
       const z = -6 + rand() * 6;
       const edge = (halfW * (10 - z)) / 10;
-      const x = side * edge * (mobile ? 1.18 : 0.98 + rand() * 0.25);
-      const y = 1.2 - (i / count) * (CONFIG.travel + 3) - rand() * 0.8;
+      const x = side * edge * (mobile ? 1.15 : 0.96 + rand() * 0.28);
+      const y = 1.4 - (i / count) * (CONFIG.travel + 3.5) - rand() * 0.8;
       return {
         kind: KINDS[Math.floor(rand() * KINDS.length)],
         pos: [x, y, z],
-        scale: mobile ? 0.35 + rand() * 0.35 : 0.55 + rand() * 0.6,
+        scale: mobile ? 0.36 + rand() * 0.36 : 0.56 + rand() * 0.62,
         rotation: [rand() * 3, rand() * 3, 0],
-        rot: [(rand() - 0.5) * 0.5, (rand() - 0.5) * 0.6],
-        speed: 0.4 + rand() * 0.6,
+        rot: [(rand() - 0.5) * 0.55, (rand() - 0.5) * 0.65],
+        speed: 0.45 + rand() * 0.65,
         phase: rand() * 6,
         color: pick(),
-        wire: rand() > 0.75,
+        wire: rand() > 0.74,
       };
     });
 
-    const ghostN = mobile ? 4 : CONFIG.ghostCount;
-    const ghostOpacity = luma(accent) < 0.1 ? 0.04 : 0.1;
+    const ghostN = mobile ? 5 : CONFIG.ghostCount;
+    const ghostOpacity = luma(accent) < 0.1 ? 0.045 : 0.11;
     const ghosts = Array.from({ length: ghostN }, (_, i) => {
       const z = -15 + rand() * 5;
       const edge = (halfW * (10 - z)) / 10;
       return {
         kind: GHOST_KINDS[Math.floor(rand() * GHOST_KINDS.length)],
-        pos: [(rand() * 2 - 1) * edge * 0.8, 1 - (i / ghostN) * (CONFIG.travel + 3) - rand() * 2, z],
-        scale: 1.2 + rand() * 1.3,
+        pos: [(rand() * 2 - 1) * edge * 0.82, 1 - (i / ghostN) * (CONFIG.travel + 3) - rand() * 2, z],
+        scale: 1.25 + rand() * 1.35,
         rotation: [rand() * 3, rand() * 3, 0],
-        rot: [(rand() - 0.5) * 0.25, (rand() - 0.5) * 0.3],
-        speed: 0.3 + rand() * 0.3,
+        rot: [(rand() - 0.5) * 0.28, (rand() - 0.5) * 0.32],
+        speed: 0.3 + rand() * 0.32,
         phase: rand() * 6,
         color: accent,
         wire: true,
@@ -161,23 +192,149 @@ function ShapeField({ reduced, palette, density, accent }) {
   return shapes.map((s, i) => <Shape key={i} s={s} reduced={reduced} />);
 }
 
-function Particles({ color, dark }) {
-  const geo = useMemo(() => {
+/** Multi-layer animated 3D particle system: deep stardust + colorful energy orbs + interactive hero vortex. */
+function Particles({ reduced, color, palette, dark, density, mobile }) {
+  const starRef = useRef();
+  const orbRef = useRef();
+  const vortexRef = useRef();
+  const mult = CONFIG.density[density] ?? 1;
+  const paletteKey = palette.join(",");
+
+  const sprite = useMemo(() => createGlowSprite(), []);
+  useEffect(() => () => sprite?.dispose(), [sprite]);
+
+  const starCount = Math.max(40, Math.round((mobile ? CONFIG.starParticlesMobile : CONFIG.starParticlesDesktop) * mult));
+  const orbCount = Math.max(24, Math.round((mobile ? CONFIG.orbParticlesMobile : CONFIG.orbParticlesDesktop) * mult));
+  const vortexCount = Math.max(20, Math.round((mobile ? CONFIG.vortexParticlesMobile : CONFIG.vortexParticlesDesktop) * mult));
+
+  const starGeo = useMemo(() => {
     const rand = rng(7);
-    const arr = new Float32Array(CONFIG.particles * 3);
-    for (let i = 0; i < CONFIG.particles; i++) {
-      arr[i * 3] = (rand() - 0.5) * 26;
-      arr[i * 3 + 1] = 4 - rand() * (CONFIG.travel + 8);
-      arr[i * 3 + 2] = -9 + rand() * 9;
+    const arr = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      arr[i * 3] = (rand() - 0.5) * 30;
+      arr[i * 3 + 1] = 5 - rand() * (CONFIG.travel + 12);
+      arr[i * 3 + 2] = -14 + rand() * 14;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
     return g;
-  }, []);
+  }, [starCount]);
+
+  const orbGeo = useMemo(() => {
+    const rand = rng(42);
+    const pos = new Float32Array(orbCount * 3);
+    const col = new Float32Array(orbCount * 3);
+    const threeColors = (palette.length ? palette : [color]).map((hex) => new THREE.Color(hex));
+    for (let i = 0; i < orbCount; i++) {
+      pos[i * 3] = (rand() - 0.5) * 24;
+      pos[i * 3 + 1] = 4 - rand() * (CONFIG.travel + 10);
+      pos[i * 3 + 2] = -8 + rand() * 9;
+      const c = threeColors[Math.floor(rand() * threeColors.length)];
+      col[i * 3] = c.r;
+      col[i * 3 + 1] = c.g;
+      col[i * 3 + 2] = c.b;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    return g;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orbCount, paletteKey, color]);
+
+  const vortexGeo = useMemo(() => {
+    const rand = rng(99);
+    const pos = new Float32Array(vortexCount * 3);
+    const col = new Float32Array(vortexCount * 3);
+    const threeColors = (palette.length ? palette : [color]).map((hex) => new THREE.Color(hex));
+    for (let i = 0; i < vortexCount; i++) {
+      const angle = rand() * Math.PI * 2;
+      const radius = 1.6 + rand() * 5.2;
+      pos[i * 3] = Math.cos(angle) * radius;
+      pos[i * 3 + 1] = (rand() - 0.5) * 5.4;
+      pos[i * 3 + 2] = Math.sin(angle) * radius * 0.65 - 1.5;
+      const c = threeColors[Math.floor(rand() * threeColors.length)];
+      col[i * 3] = c.r;
+      col[i * 3 + 1] = c.g;
+      col[i * 3 + 2] = c.b;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    return g;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vortexCount, paletteKey, color]);
+
+  useEffect(() => () => starGeo.dispose(), [starGeo]);
+  useEffect(() => () => orbGeo.dispose(), [orbGeo]);
+  useEffect(() => () => vortexGeo.dispose(), [vortexGeo]);
+
+  useFrame((state, dt) => {
+    if (reduced) return;
+    const clampedDt = Math.min(dt, 0.05);
+    const t = state.clock.elapsedTime;
+
+    if (starRef.current) {
+      starRef.current.rotation.y = Math.sin(t * 0.08) * 0.08;
+      starRef.current.position.y = Math.sin(t * 0.25) * 0.35;
+    }
+    if (orbRef.current) {
+      orbRef.current.rotation.y -= clampedDt * 0.035;
+      orbRef.current.rotation.z = Math.cos(t * 0.14) * 0.05;
+      orbRef.current.position.y = Math.cos(t * 0.32) * 0.4;
+      orbRef.current.position.x = input.mx * -0.25;
+    }
+    if (vortexRef.current) {
+      vortexRef.current.rotation.y += clampedDt * 0.11;
+      vortexRef.current.rotation.z += clampedDt * 0.04;
+      vortexRef.current.position.x += (input.mx * 0.55 - vortexRef.current.position.x) * Math.min(1, clampedDt * 2.5);
+      vortexRef.current.position.y += (input.my * 0.4 - vortexRef.current.position.y) * Math.min(1, clampedDt * 2.5);
+    }
+  });
+
+  const blend = dark ? THREE.AdditiveBlending : THREE.NormalBlending;
+
   return (
-    <points geometry={geo}>
-      <pointsMaterial color={color} size={0.05} transparent opacity={dark ? 0.7 : 0.45} sizeAttenuation />
-    </points>
+    <>
+      <points ref={starRef} geometry={starGeo}>
+        <pointsMaterial
+          color={color}
+          map={sprite}
+          size={dark ? 0.11 : 0.095}
+          transparent
+          alphaTest={0.01}
+          depthWrite={false}
+          blending={blend}
+          opacity={dark ? 0.78 : 0.52}
+          sizeAttenuation
+        />
+      </points>
+      <points ref={orbRef} geometry={orbGeo}>
+        <pointsMaterial
+          vertexColors
+          map={sprite}
+          size={dark ? 0.22 : 0.18}
+          transparent
+          alphaTest={0.01}
+          depthWrite={false}
+          blending={blend}
+          opacity={dark ? 0.85 : 0.62}
+          sizeAttenuation
+        />
+      </points>
+      <points ref={vortexRef} geometry={vortexGeo} position={[0, 0.2, 0]}>
+        <pointsMaterial
+          vertexColors
+          map={sprite}
+          size={dark ? 0.16 : 0.14}
+          transparent
+          alphaTest={0.01}
+          depthWrite={false}
+          blending={blend}
+          opacity={dark ? 0.82 : 0.58}
+          sizeAttenuation
+        />
+      </points>
+    </>
   );
 }
 
@@ -188,7 +345,7 @@ function Rig({ reduced }) {
     const cam = state.camera;
     const k = Math.min(1, clampedDt * (reduced ? 20 : 3.5));
     cam.position.y += (-input.p * CONFIG.travel - cam.position.y) * k;
-    cam.position.x += ((reduced ? 0 : input.mx * 0.7) - cam.position.x) * Math.min(1, clampedDt * 2.5);
+    cam.position.x += ((reduced ? 0 : input.mx * 0.75) - cam.position.x) * Math.min(1, clampedDt * 2.5);
     cam.lookAt(cam.position.x * 0.3, cam.position.y + (reduced ? 0 : input.my * 0.3), 0);
   });
   return null;
@@ -254,22 +411,22 @@ function HeroHalo({ reduced, colors, palette }) {
   return (
     <group ref={group} visible={false}>
       <mesh ref={r1} rotation={[1.15, 0.3, 0]}>
-        <torusGeometry args={[1, 0.006, 6, 84]} />
-        <meshBasicMaterial color={colors.accent} transparent opacity={0.7} />
+        <torusGeometry args={[1, 0.006, 8, 160]} />
+        <meshBasicMaterial color={colors.accent} transparent opacity={0.72} />
       </mesh>
       <mesh ref={r2} rotation={[1.0, -0.5, 0.6]} scale={1.16}>
-        <torusGeometry args={[1, 0.005, 6, 84]} />
-        <meshBasicMaterial color={colors.accent2} transparent opacity={0.6} />
+        <torusGeometry args={[1, 0.005, 8, 160]} />
+        <meshBasicMaterial color={colors.accent2} transparent opacity={0.62} />
       </mesh>
       <mesh ref={r3} rotation={[0.4, 0.9, 0]} scale={0.88}>
-        <torusGeometry args={[1, 0.004, 6, 84]} />
-        <meshBasicMaterial color={palette[1]} transparent opacity={0.55} />
+        <torusGeometry args={[1, 0.004, 8, 160]} />
+        <meshBasicMaterial color={palette[1]} transparent opacity={0.58} />
       </mesh>
       <group ref={spin} rotation={[1.15, 0.3, 0]}>
         {sats.map((s, i) => (
           <mesh key={i} position={[Math.cos(s.a) * s.r, Math.sin(s.a) * s.r, 0]} scale={s.size}>
-            <sphereGeometry args={[1, 16, 16]} />
-            <meshStandardMaterial color={s.color} emissive={s.color} emissiveIntensity={0.35} roughness={0.18} metalness={0.1} />
+            <sphereGeometry args={[1, 24, 24]} />
+            <meshPhysicalMaterial color={s.color} emissive={s.color} emissiveIntensity={0.35} roughness={0.15} clearcoat={1} />
           </mesh>
         ))}
       </group>
@@ -277,17 +434,24 @@ function HeroHalo({ reduced, colors, palette }) {
   );
 }
 
-function Scene({ reduced, theme }) {
+function Scene({ reduced, theme, mobile }) {
   const { palette, density } = theme.scene;
   const dark = theme.mode === "dark";
   return (
     <>
-      <ambientLight intensity={dark ? 0.8 : 1.0} />
+      <ambientLight intensity={dark ? 0.78 : 0.98} />
       <directionalLight position={[5, 8, 6]} intensity={dark ? 1.15 : 1.35} />
-      <pointLight position={[-6, -2, 4]} intensity={16} color={theme.colors.accent2} />
+      <pointLight position={[-6, -2, 4]} intensity={18} color={theme.colors.accent2} />
       <Rig reduced={reduced} />
       <ShapeField reduced={reduced} palette={palette} density={density} accent={theme.colors.accent} />
-      <Particles color={dark ? theme.colors.accent2 : theme.colors.accent} dark={dark} />
+      <Particles
+        reduced={reduced}
+        color={dark ? theme.colors.accent2 : theme.colors.accent}
+        palette={palette}
+        dark={dark}
+        density={density}
+        mobile={mobile}
+      />
       <HeroHalo reduced={reduced} colors={theme.colors} palette={palette} />
     </>
   );
@@ -326,6 +490,8 @@ export default function SceneBackground() {
 
   useEffect(() => {
     let maxScroll = 1;
+    let observedHeroEl = null;
+    let ro = null;
 
     const measureLayout = () => {
       input.vw = window.innerWidth || 1280;
@@ -337,6 +503,11 @@ export default function SceneBackground() {
 
       const el = document.getElementById("hero-photo");
       if (el) {
+        if (observedHeroEl !== el && ro) {
+          if (observedHeroEl) ro.unobserve(observedHeroEl);
+          ro.observe(el);
+          observedHeroEl = el;
+        }
         const rect = el.getBoundingClientRect();
         input.heroDocTop = rect.top + window.scrollY;
         input.heroLeft = rect.left;
@@ -347,6 +518,8 @@ export default function SceneBackground() {
         input.heroFound = false;
       }
     };
+
+    ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureLayout) : null;
 
     const onScroll = () => {
       input.scrollY = window.scrollY;
@@ -364,22 +537,38 @@ export default function SceneBackground() {
     };
 
     measureLayout();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureLayout) : null;
     if (ro) ro.observe(document.documentElement);
+
+    // Watch DOM changes so WelcomeGate -> Home mount & route switches immediately lock HeroHalo onto #hero-photo
+    const rootNode = document.getElementById("root") || document.body;
+    const mo =
+      typeof MutationObserver !== "undefined" && rootNode
+        ? new MutationObserver(() => {
+            const currentEl = document.getElementById("hero-photo");
+            if (Boolean(currentEl) !== input.heroFound || currentEl !== observedHeroEl) {
+              measureLayout();
+            }
+          })
+        : null;
+    if (mo) mo.observe(rootNode, { childList: true, subtree: true });
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", measureLayout, { passive: true });
+    window.addEventListener("load", measureLayout, { passive: true });
     window.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
 
-    // Re-measure once hero finishes mounting after WelcomeGate unlock
-    const settleTimer = setTimeout(measureLayout, 250);
+    const settleTimer1 = setTimeout(measureLayout, 250);
+    const settleTimer2 = setTimeout(measureLayout, 950);
 
     return () => {
-      clearTimeout(settleTimer);
+      clearTimeout(settleTimer1);
+      clearTimeout(settleTimer2);
+      mo?.disconnect();
       ro?.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", measureLayout);
+      window.removeEventListener("load", measureLayout);
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -391,11 +580,11 @@ export default function SceneBackground() {
       <SceneBoundary>
         <Canvas
           frameloop={tabVisible ? "always" : "never"}
-          dpr={isMobile ? [1, 1.25] : [1, 1.5]}
+          dpr={isMobile ? [1, 1.35] : [1, 1.5]}
           camera={{ position: [0, 0, 10], fov: 40, near: 0.1, far: 60 }}
-          gl={{ antialias: !isMobile, alpha: true, powerPreference: "high-performance" }}
+          gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         >
-          <Scene reduced={reduced} theme={theme} />
+          <Scene reduced={reduced} theme={theme} mobile={isMobile} />
         </Canvas>
       </SceneBoundary>
     </div>

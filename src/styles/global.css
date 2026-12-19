@@ -5713,11 +5713,6 @@ button:disabled {
    60 FPS COMPOSITING, SAFE-AREA & TOUCH DEVICE POLISH
    ===================================================================== */
 
-.section:not(.hero) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 700px;
-}
-
 .sphere {
   touch-action: none;
   contain: layout style;
