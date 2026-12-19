@@ -4,7 +4,7 @@
  * across all portfolio visitors and users.
  */
 import { getAdapter } from "../data/store";
-import { getOrCreateSessionId, getStoredVisitorName } from "./telemetry";
+import { getOrCreateSessionId, getStoredVisitorName, isSuperUserVisitor } from "./telemetry";
 
 export const BLOCK_DURATIONS = [
   { id: "terminate", label: "⚡ Terminate Session (Immediate Kickout - 5m)", ms: 5 * 60 * 1000 },
@@ -35,6 +35,7 @@ export function calculateBlockedUntil(durationType) {
  * Checks if the current visitor or user session is blocked
  */
 export async function checkVisitorBlockStatus() {
+  if (isSuperUserVisitor()) return { isBlocked: false, blockData: null };
   const sessionId = getOrCreateSessionId();
   const visitorName = getStoredVisitorName();
   const adapter = getAdapter();

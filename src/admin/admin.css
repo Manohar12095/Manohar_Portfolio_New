@@ -24,6 +24,22 @@
   --a-warn-weak: #fdf1de;
   --a-r: 10px;
 
+  /* Guarantee neutral light tokens inside Admin regardless of public theme (including dark modes) */
+  --surface: #ffffff;
+  --bg: #f8fafc;
+  --bg-1: #f3f5f8;
+  --ink: #131a26;
+  --ink-soft: #475162;
+  --text-soft: #475162;
+  --border: #d8dde5;
+  --line: #d8dde5;
+  --accent: #1f4fd8;
+  --accent-text: #1a47c2;
+  --sky-400: #38bdf8;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+
   min-height: 100vh;
   background: var(--a-bg);
   color: var(--a-ink);
@@ -2441,6 +2457,86 @@
   gap: 4px 12px;
   font-size: 12.5px;
   color: #334155;
+}
+
+/* ==========================================================================
+   ADMIN RESPONSIVE POLISH (Laptop, Tablet & Mobile)
+   ========================================================================== */
+@media (max-width: 1120px) {
+  .adm-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 20px;
+    padding: 18px 20px 60px;
+  }
+  .adm-mon-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .adm-top {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .adm-top-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .adm-top-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .adm-mon-grid {
+    grid-template-columns: 1fr;
+  }
+  .adm-mon-topbar,
+  .adm-mon-section-head,
+  .adm-security-toolbar,
+  .adm-mon-health-card,
+  .adm-mon-seo-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .adm-mon-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .adm-security-filters-left {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .adm-security-select-group {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .adm-security-select {
+    width: 100%;
+  }
+  .adm-mon-search-wrap {
+    width: 100%;
+  }
+  .adm-personal-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .adm-modal {
+    width: 96vw !important;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+  .adm-mon-modal {
+    width: 96vw;
+  }
+  .adm-mon-detail-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .adm-login-entry-meta {
+    grid-template-columns: 1fr;
+  }
 }
 
 

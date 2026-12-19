@@ -107,6 +107,7 @@ export const journey = {
       cover: "https://drive.google.com/file/d/1JcHUuP15FbYWe6_vM_9JNz9_u0GSpvv4/view?usp=sharing",
       intro: "",
       gallery: [],
+      businesses: [],
       entries: [
         {
           title: "1st Prize in Tug of War – Pongal Celebration",
@@ -775,10 +776,35 @@ export const journey = {
     {
       slug: "startup",
       title: "Startup Entrepreneurship",
-      summary: "IN NET CREATIONS: websites, editing, promotion and accounts.",
+      summary: "IN NET CREATIONS & ventures: websites, editing, promotion, products and accounts.",
       cover: "",
-      intro: "",
+      intro: "Businesses, digital ventures, products, services, and social brands I founded and operate.",
       gallery: [],
+      businesses: [
+        {
+          name: "IN NET CREATIONS",
+          subName: "Creative Tech Studio & Digital Services",
+          role: "Founder",
+          founded: "2025 – Present",
+          logo: "",
+          website: "",
+          services: [
+            "Website Development",
+            "Video & Photo Editing",
+            "Product Promotion",
+            "Account Management",
+          ],
+          details:
+            "Building modern full-stack websites, visual brand campaigns, creative video/photo productions, and managing digital growth accounts.",
+          socialLinks: [
+            { platform: "Instagram", label: "@in_net_creations", url: "" },
+            { platform: "YouTube", label: "@INNETCREATIONS_OFFICIAL", url: "" },
+            { platform: "GitHub", label: "innetcreations", url: "https://github.com/innetcreations" },
+          ],
+          productLinks: [],
+          extraItems: [],
+        },
+      ],
       entries: [
         {
           title: "Founder of IN NET CREATIONS",

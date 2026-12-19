@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Pencil } from "lucide-react";
 import { useContent } from "../context/ContentContext";
 import { isSessionActive } from "../admin/auth";
+import { getAdapter } from "../data/store";
 
 /** A small bar that only shows to a signed-in admin while viewing the public site. */
 export default function AdminBar() {
@@ -10,7 +11,25 @@ export default function AdminBar() {
   const { pathname } = useLocation();
   const [active, setActive] = useState(false);
 
-  useEffect(() => setActive(isSessionActive()), [pathname]);
+  useEffect(() => {
+    let alive = true;
+    if (!isSessionActive()) {
+      setActive(false);
+      return;
+    }
+    const supa = getAdapter()?.supabase;
+    if (!supa?.auth) {
+      setActive(false);
+      return;
+    }
+    supa.auth.getSession().then(({ data }) => {
+      if (alive) setActive(!!data?.session?.user);
+    }).catch(() => {
+      if (alive) setActive(false);
+    });
+    return () => { alive = false; };
+  }, [pathname]);
+
   if (!active) return null;
 
   return (

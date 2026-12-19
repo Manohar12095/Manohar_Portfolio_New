@@ -32,10 +32,14 @@ function SkillSphere({ skillGroups }) {
     let dragging = false;
     let last = { x: 0, y: 0 };
     let hover = false;
-    let raf;
+    let inView = true;
+    let tabVisible = document.visibilityState === "visible";
+    let cachedR = (root.clientWidth || 320) * 0.4;
+    let raf = 0;
+    const lastZ = [];
 
     const draw = () => {
-      const R = root.clientWidth * 0.4;
+      const R = cachedR;
       const cx = Math.cos(rot.x), sx = Math.sin(rot.x);
       const cy = Math.cos(rot.y), sy = Math.sin(rot.y);
       pts.forEach((p, i) => {
@@ -45,14 +49,29 @@ function SkillSphere({ skillGroups }) {
         const z1 = p.y * sx + p.z * cx;
         const x2 = p.x * cy + z1 * sy;
         const z2 = -p.x * sy + z1 * cy;
-        const depth = (z2 + 1) / 2; // 0 = back, 1 = front
-        el.style.transform = `translate(-50%,-50%) translate(${x2 * R}px, ${y1 * R}px) scale(${0.62 + depth * 0.55})`;
-        el.style.opacity = String(0.28 + depth * 0.72);
-        el.style.zIndex = String(Math.round(depth * 100));
+        const depth = (z2 + 1) / 2;
+        el.style.transform = `translate3d(-50%,-50%,0) translate3d(${(x2 * R).toFixed(1)}px, ${(y1 * R).toFixed(1)}px, 0) scale(${(0.62 + depth * 0.55).toFixed(3)})`;
+        el.style.opacity = (0.28 + depth * 0.72).toFixed(2);
+        const zInt = Math.round(depth * 100);
+        if (lastZ[i] !== zInt) {
+          lastZ[i] = zInt;
+          el.style.zIndex = String(zInt);
+        }
       });
     };
 
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
     const tick = () => {
+      if (!inView || !tabVisible) {
+        raf = 0;
+        return;
+      }
       if (!dragging) {
         const base = reduced ? 0 : hover ? 0.0009 : 0.0035;
         vel.y += (base - vel.y) * 0.04;
@@ -61,14 +80,54 @@ function SkillSphere({ skillGroups }) {
       rot.x += vel.x;
       rot.y += vel.y;
       draw();
-      raf = requestAnimationFrame(tick);
+      if (!reduced || dragging) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+      }
     };
+
+    const startLoop = () => {
+      if (!raf && inView && tabVisible) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            cachedR = (root.clientWidth || 320) * 0.4;
+            draw();
+          })
+        : null;
+    ro?.observe(root);
+
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            ([entry]) => {
+              inView = !!entry?.isIntersecting;
+              if (inView) startLoop();
+              else stopLoop();
+            },
+            { rootMargin: "100px" }
+          )
+        : null;
+    io?.observe(root);
+
+    const onVis = () => {
+      tabVisible = document.visibilityState === "visible";
+      if (tabVisible) startLoop();
+      else stopLoop();
+    };
+    document.addEventListener("visibilitychange", onVis);
 
     const down = (e) => {
       dragging = true;
       last = { x: e.clientX, y: e.clientY };
       root.setPointerCapture?.(e.pointerId);
       root.classList.add("is-drag");
+      startLoop();
     };
     const move = (e) => {
       if (!dragging) return;
@@ -79,32 +138,36 @@ function SkillSphere({ skillGroups }) {
       vel.x = -dy * 0.006;
       rot.y += dx * 0.006;
       rot.x = Math.max(-1.2, Math.min(1.2, rot.x - dy * 0.006));
+      if (reduced) draw();
     };
     const up = () => {
       dragging = false;
       root.classList.remove("is-drag");
     };
+    const onEnter = () => (hover = true);
+    const onLeave = () => (hover = false);
 
     root.addEventListener("pointerdown", down);
     root.addEventListener("pointermove", move);
     root.addEventListener("pointerup", up);
     root.addEventListener("pointercancel", up);
-    root.addEventListener("pointerenter", () => (hover = true));
-    root.addEventListener("pointerleave", () => (hover = false));
+    root.addEventListener("pointerenter", onEnter);
+    root.addEventListener("pointerleave", onLeave);
 
-    if (reduced) {
-      draw();
-      // still redraw after drags
-      raf = requestAnimationFrame(tick);
-    } else {
-      raf = requestAnimationFrame(tick);
-    }
+    draw();
+    if (!reduced) startLoop();
+
     return () => {
-      cancelAnimationFrame(raf);
+      stopLoop();
+      ro?.disconnect();
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", onVis);
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", up);
       root.removeEventListener("pointercancel", up);
+      root.removeEventListener("pointerenter", onEnter);
+      root.removeEventListener("pointerleave", onLeave);
     };
   }, [pts]);
 

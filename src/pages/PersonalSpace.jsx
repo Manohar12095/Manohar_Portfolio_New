@@ -2,17 +2,22 @@ import { useEffect, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { 
-  Lock, ArrowLeft, Plus, Image, Video, FileText, Award, Eye, 
-  Trash2, ExternalLink, ShieldCheck, Sparkles, Calendar, Heart,
+  Lock, ArrowLeft, Plus, Image, Video, FileText, Award, Eye, EyeOff,
+  Trash2, ExternalLink, ShieldCheck, ShieldAlert, Sparkles, Calendar, Heart,
   Search, Music, Edit3, X, Check, Save, File, RefreshCw, SlidersHorizontal,
-  Download, FileCheck, Copy, Upload, Loader2
+  Download, FileCheck, Copy, Upload, Loader2, LogIn, LogOut
 } from "lucide-react";
+import { createClient } from "@supabase/supabase-js";
 import { getAdapter } from "../data/store";
-import { isSessionActive } from "../admin/auth";
-import { toImageUrl } from "../lib/url";
+import { startSession, endSession } from "../admin/auth";
+import { toImageUrl, safeUrl } from "../lib/url";
+import { recordSecurityAlert, recordVisitorLogin } from "../lib/telemetry";
 import SmartImage from "../components/SmartImage";
 import VideoSurface from "../components/VideoSurface";
 import { uploadToCloudStorage } from "../lib/cloudStorage";
+
+const supaUrl = import.meta.env.VITE_SUPABASE_URL || "https://sqbrczfojykfhfugbisr.supabase.co";
+const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
 
 function extractDriveId(url) {
   if (!url) return null;
@@ -27,9 +32,13 @@ export default function PersonalSpace() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("recent");
-  const [authorized, setAuthorized] = useState(() => isSessionActive());
-  const [pinCode, setPinCode] = useState("");
-  const [pinError, setPinError] = useState("");
+  const [authState, setAuthState] = useState("checking"); // 'checking' | 'login' | 'denied' | 'authorized'
+  const [authEmail, setAuthEmail] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
 
   // In-website document & note preview modal state
   const [viewingItem, setViewingItem] = useState(null);
@@ -52,22 +61,56 @@ export default function PersonalSpace() {
   const navigate = useNavigate();
   const adapter = getAdapter();
   const supabase = adapter?.supabase;
+  const authorized = authState === "authorized";
 
-  // Check auth
+  async function verifySuperUserSession(supaClient, email) {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === "manoharorignal@gmail.com" || clean === "pvcmanohar@gmail.com") return true;
+    const { data: roleRow } = await supaClient
+      .from("admin_roles")
+      .select("role, is_blocked")
+      .eq("email", clean)
+      .maybeSingle();
+    return !!roleRow && roleRow.role === "superuser" && !roleRow.is_blocked;
+  }
+
+  // Strictly verify live Supabase Auth session & Super User status (NEVER trust client passcodes)
   useEffect(() => {
+    let alive = true;
     async function checkAuth() {
-      if (isSessionActive()) {
-        setAuthorized(true);
-        return;
-      }
-      if (supabase) {
-        const { data } = await supabase.auth.getSession();
-        if (data?.session) {
-          setAuthorized(true);
+      const client = supabase || createClient(supaUrl, supaKey);
+      try {
+        const { data } = await client.auth.getSession();
+        const sessionUser = data?.session?.user;
+        if (!sessionUser?.email) {
+          if (alive) {
+            setAuthEmail("");
+            setAuthState("login");
+          }
+          return;
         }
+        const ok = await verifySuperUserSession(client, sessionUser.email);
+        if (!alive) return;
+        setAuthEmail(sessionUser.email);
+        if (ok) {
+          setAuthState("authorized");
+        } else {
+          setAuthState("denied");
+          recordSecurityAlert({
+            event_type: "UNAUTHORIZED_PERSONAL_ACCESS",
+            severity: "critical",
+            details: `Non-superuser account "${sessionUser.email}" attempted to access /personal`,
+          });
+        }
+      } catch {
+        if (alive) setAuthState("login");
       }
     }
     checkAuth();
+    return () => {
+      alive = false;
+    };
   }, [supabase]);
 
   // Close modals on Escape key
@@ -82,20 +125,17 @@ export default function PersonalSpace() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Load private personal items and private certificates
+  // Load private personal items and private certificates ONLY when verified as Super User
   const loadData = async () => {
     if (!authorized) {
       setLoading(false);
       return;
     }
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
+    const client = supabase || createClient(supaUrl, supaKey);
     try {
       const [itemsRes, certsRes] = await Promise.all([
-        supabase.from("personal_items").select("*").order("sort_order", { ascending: true }),
-        supabase.from("certificates").select("*").eq("visibility", "private").order("sort_order", { ascending: true })
+        client.from("personal_items").select("*").order("sort_order", { ascending: true }),
+        client.from("certificates").select("*").eq("visibility", "private").order("sort_order", { ascending: true })
       ]);
 
       setItems(itemsRes.data || []);
@@ -108,16 +148,79 @@ export default function PersonalSpace() {
   };
 
   useEffect(() => {
-    loadData();
+    if (authorized) {
+      setLoading(true);
+      loadData();
+    }
   }, [authorized, supabase]);
 
-  const handlePinSubmit = (e) => {
+  // Email + Password sign in via Supabase Auth ONLY
+  const handleEmailLogin = async (e) => {
     e.preventDefault();
-    if (pinCode.length >= 4) {
-      setAuthorized(true);
-    } else {
-      setPinError("Please enter a valid passkey or sign in to admin.");
+    if (loginBusy || !loginEmail || !loginPassword) return;
+    setLoginError("");
+    setLoginBusy(true);
+
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    const client = supabase || createClient(supaUrl, supaKey);
+    try {
+      const { data, error } = await client.auth.signInWithPassword({
+        email: cleanEmail,
+        password: loginPassword,
+      });
+      if (error) throw error;
+      if (!data?.user) throw new Error("Authentication failed.");
+
+      const ok = await verifySuperUserSession(client, cleanEmail);
+      if (!ok) {
+        await client.auth.signOut();
+        recordSecurityAlert({
+          event_type: "UNAUTHORIZED_PERSONAL_ACCESS",
+          severity: "critical",
+          details: `Unauthorized user "${cleanEmail}" attempted to unlock /personal`,
+        });
+        throw new Error("Access denied: Only Manohar (Super User) can enter Personal Space.");
+      }
+
+      startSession();
+      try {
+        window.sessionStorage.setItem("portfolio.auth_email", cleanEmail);
+        window.localStorage.setItem("portfolio.super_user", "true");
+        window.sessionStorage.setItem("portfolio.super_user", "true");
+        window.sessionStorage.setItem("portfolio.auth_role", "superuser");
+      } catch {
+        /* ignore */
+      }
+      const adminUser = cleanEmail.split("@")[0] || "manoharorignal";
+      await recordVisitorLogin(adminUser, { isAdmin: true, email: cleanEmail, forceCount: true });
+      setAuthEmail(cleanEmail);
+      setAuthState("authorized");
+      setLoginPassword("");
+    } catch (err) {
+      const msg = err.message || "Invalid email or password.";
+      setLoginError(msg);
+      recordSecurityAlert({
+        event_type: "WRONG_ADMIN_PASSWORD",
+        severity: "critical",
+        details: `Failed Personal Space login attempt for "${cleanEmail}": ${msg}`,
+      });
+    } finally {
+      setLoginBusy(false);
     }
+  };
+
+  const handleLockAndSignOut = async () => {
+    endSession();
+    try {
+      if (typeof adapter?.signOut === "function") await adapter.signOut();
+      if (supabase?.auth) await supabase.auth.signOut();
+    } catch {
+      /* ignore */
+    }
+    setItems([]);
+    setPrivateCerts([]);
+    setAuthEmail("");
+    setAuthState("login");
   };
 
   // Open editor for creating a new text document or note
@@ -291,6 +394,41 @@ export default function PersonalSpace() {
     return list;
   }, [items, filter, search, sortBy]);
 
+  if (authState === "checking") {
+    return (
+      <div className="personal-gate-screen">
+        <div className="personal-gate-card">
+          <div className="personal-spinner" />
+          <p style={{ margin: "16px 0 0" }}>Verifying secure authentication...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authState === "denied") {
+    return (
+      <div className="personal-gate-screen">
+        <div className="personal-gate-card">
+          <div className="personal-gate-icon" style={{ background: "rgba(239, 68, 68, 0.16)", color: "#ef4444" }}>
+            <ShieldAlert size={28} />
+          </div>
+          <h1>Access Restricted</h1>
+          <p>
+            Signed in as <strong>{authEmail}</strong>. Manohar's Personal Space is strictly locked to the Owner (Super User) account only.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            <button type="button" className="btn btn-primary btn-block" onClick={handleLockAndSignOut}>
+              <LogOut size={16} /> Sign Out &amp; Sign In with Owner Email
+            </button>
+            <Link to="/" className="btn btn-outline btn-block">
+              ← Return to Public Portfolio
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!authorized) {
     return (
       <div className="personal-gate-screen">
@@ -300,28 +438,68 @@ export default function PersonalSpace() {
           </div>
           <h1>Personal Sanctuary</h1>
           <p>
-            This is Manohar's private personal space containing personal memories, milestones, notes, and private certificates.
+            This private vault is protected by Supabase Database Authentication. Only Manohar can enter using authorized Email ID and Password.
           </p>
 
-          <form onSubmit={handlePinSubmit} className="personal-gate-form">
-            <label htmlFor="ps-pin">Enter Admin Passcode</label>
+          <form onSubmit={handleEmailLogin} className="personal-gate-form" autoComplete="off">
+            <label htmlFor="ps-email">Email Address</label>
             <input
-              id="ps-pin"
-              type="password"
-              placeholder="••••••••"
-              value={pinCode}
-              onChange={(e) => { setPinCode(e.target.value); setPinError(""); }}
+              id="ps-email"
+              type="email"
+              required
+              placeholder="Enter authorized email..."
+              value={loginEmail}
+              onChange={(e) => { setLoginEmail(e.target.value); setLoginError(""); }}
               autoFocus
+              autoComplete="email"
             />
-            {pinError && <p className="personal-gate-error">{pinError}</p>}
-            <button type="submit" className="btn btn-primary btn-block">
-              Unlock Personal Space
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+              <label htmlFor="ps-password" style={{ marginBottom: 0 }}>Password</label>
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--ink-soft)",
+                  fontSize: "12px",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: 0
+                }}
+              >
+                {showPassword ? <EyeOff size={13} /> : <Eye size={13} />}
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+            <input
+              id="ps-password"
+              type={showPassword ? "text" : "password"}
+              required
+              placeholder="Enter your password..."
+              value={loginPassword}
+              onChange={(e) => { setLoginPassword(e.target.value); setLoginError(""); }}
+              autoComplete="current-password"
+            />
+
+            {loginError && <p className="personal-gate-error">{loginError}</p>}
+
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={loginBusy || !loginEmail.trim() || !loginPassword}
+            >
+              <LogIn size={16} />
+              {loginBusy ? "Verifying Credentials..." : "Sign In to Personal Space"}
             </button>
           </form>
 
           <div className="personal-gate-links">
             <Link to="/admin" className="personal-gate-link">
-              Sign in via Admin Dashboard →
+              Open Admin Dashboard →
             </Link>
             <br />
             <Link to="/" className="personal-gate-link personal-gate-subtle">
@@ -342,7 +520,7 @@ export default function PersonalSpace() {
             <Link to="/" className="personal-back-btn">
               <ArrowLeft size={16} /> Return to Portfolio
             </Link>
-            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+            <div className="personal-nav-actions" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -352,8 +530,16 @@ export default function PersonalSpace() {
                 <Plus size={15} /> New Note / Text
               </button>
               <Link to="/admin#personal" className="btn btn-outline btn-sm">
-                Manage in Admin Panel ↗
+                Manage in Admin ↗
               </Link>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={handleLockAndSignOut}
+                title="Lock and sign out of Personal Space"
+              >
+                <Lock size={14} /> Lock
+              </button>
             </div>
           </div>
 
@@ -732,9 +918,9 @@ export default function PersonalSpace() {
                         <Eye size={14} /> {isText ? "Read Note in Website" : isDoc ? "View Document in Website" : isPhoto ? "View Full Image" : "Preview in Website"}
                       </button>
 
-                      {item.media_url && (
+                      {safeUrl(item.media_url) && (
                         <a
-                          href={item.media_url}
+                          href={safeUrl(item.media_url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-outline btn-sm"
@@ -902,10 +1088,10 @@ export default function PersonalSpace() {
                   </div>
                 )}
 
-                {/* 4. Video View */}
+                {/* 4. Video View (supports Drive, YouTube, and direct MP4/WebM) */}
                 {viewingItem.type === "video" && (
-                  <div className="personal-viewer-video-wrap">
-                    <video src={viewingItem.media_url} controls autoPlay className="personal-viewer-video" />
+                  <div className="personal-viewer-video-wrap" style={{ position: "relative", minHeight: "420px", width: "100%" }}>
+                    <VideoSurface src={viewingItem.media_url} controls autoPlay title={viewingItem.title} />
                   </div>
                 )}
 
@@ -999,7 +1185,7 @@ export default function PersonalSpace() {
                   />
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+                <div className="personal-editor-two-col">
                   <div>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "6px" }}>
                       Item Type

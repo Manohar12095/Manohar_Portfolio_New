@@ -125,8 +125,13 @@ export default function Certificates() {
     if (activeCert && viewStartTime.current) {
       const spent = Date.now() - viewStartTime.current;
       recordViewDuration(activeCert.id, spent);
-      // Trigger Green Activity Alert if visitor viewed certificate for > 20 seconds
-      if (spent >= 20000) {
+      // Trigger Green Activity Alert once per session if visitor viewed certificate for > 20 seconds
+      if (spent >= 20000 && !sessionStorage.getItem("portfolio_watch_20s_logged")) {
+        try {
+          sessionStorage.setItem("portfolio_watch_20s_logged", "1");
+        } catch {
+          /* ignore */
+        }
         recordSecurityAlert({
           event_type: "WATCH_TIME_20S",
           severity: "green",

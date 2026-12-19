@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
-import { Copy, Database, Download, KeyRound, RotateCcw, ShieldAlert, Upload } from "lucide-react";
+import { Copy, Database, Download, RotateCcw, ShieldAlert, Upload } from "lucide-react";
 import { useContent } from "../context/ContentContext";
-import { MIN_LENGTH, setPasscode, verifyPasscode } from "./auth";
 
 const MAX_IMPORT = 2 * 1024 * 1024; // 2 MB of text is far more than a portfolio needs
 
@@ -111,29 +110,6 @@ export default function DataTools({ isSuperUser = false }) {
     r.readAsText(f);
   }
 
-  /* ---------------------------- change passcode ---------------------------- */
-  const [pc, setPc] = useState({ current: "", next: "", again: "" });
-  const [pcMsg, setPcMsg] = useState(null);
-  const [pcBusy, setPcBusy] = useState(false);
-  async function changePasscode(e) {
-    e.preventDefault();
-    setPcMsg(null);
-    if (pc.next.length < MIN_LENGTH) return setPcMsg({ ok: false, text: `Use at least ${MIN_LENGTH} characters.` });
-    if (pc.next !== pc.again) return setPcMsg({ ok: false, text: "The two new passcodes do not match." });
-    setPcBusy(true);
-    try {
-      const r = await verifyPasscode(pc.current);
-      if (!r.ok) return setPcMsg({ ok: false, text: r.wait ? "Too many wrong attempts. Try again later." : "The current passcode is wrong." });
-      await setPasscode(pc.next);
-      setPc({ current: "", next: "", again: "" });
-      setPcMsg({ ok: true, text: "Passcode changed. Use the new one next time." });
-    } catch (err) {
-      setPcMsg({ ok: false, text: err.message || "Could not change the passcode." });
-    } finally {
-      setPcBusy(false);
-    }
-  }
-
   const size = typeof adapter.sizeKb === "function" ? adapter.sizeKb() : null;
 
   return (
@@ -211,45 +187,15 @@ export default function DataTools({ isSuperUser = false }) {
         <Msg m={resetMsg} />
       </section>
 
-      <section className="adm-block" aria-labelledby="d-pass">
-        <h3 className="adm-block-title" id="d-pass">
-          <KeyRound size={17} /> Change passcode
-        </h3>
-        <form className="adm-form adm-narrow" onSubmit={changePasscode} autoComplete="off">
-          <div className="adm-field">
-            <label htmlFor="pc-cur">Current passcode</label>
-            <input id="pc-cur" type="password" autoComplete="current-password" value={pc.current} onChange={(e) => setPc({ ...pc, current: e.target.value })} />
-          </div>
-          <div className="adm-field">
-            <label htmlFor="pc-new">New passcode</label>
-            <input id="pc-new" type="password" autoComplete="new-password" value={pc.next} onChange={(e) => setPc({ ...pc, next: e.target.value })} />
-          </div>
-          <div className="adm-field">
-            <label htmlFor="pc-again">New passcode again</label>
-            <input id="pc-again" type="password" autoComplete="new-password" value={pc.again} onChange={(e) => setPc({ ...pc, again: e.target.value })} />
-          </div>
-          <div className="adm-inline">
-            <button className="adm-btn" disabled={pcBusy || !pc.current || !pc.next}>
-              {pcBusy ? "Checking…" : "Change passcode"}
-            </button>
-          </div>
-          <Msg m={pcMsg} />
-        </form>
-        <p className="adm-help">Forgot it? Clear this site’s data in your browser settings (or run <code>localStorage.removeItem("portfolio.admin.v1")</code> in the console), then create a new one. Your saved content stays unless you clear it too.</p>
-      </section>
-
       <section className="adm-block adm-security" aria-labelledby="d-sec">
         <h3 className="adm-block-title" id="d-sec">
-          <ShieldAlert size={17} /> About security (please read)
+          <ShieldAlert size={17} /> Security &amp; Access Policy
         </h3>
         <ul className="adm-bullets">
-          <li>The passcode runs in the browser. It keeps casual visitors out of this screen but cannot stop someone who knows how to use developer tools.</li>
-          <li>With browser storage, edits live only in this browser, so nobody else can change what other visitors see. That is why this setup is safe today.</li>
-          <li>
-            <strong>Once you connect a database that every visitor reads, writing to it must be protected on the server</strong> (for example Supabase Auth with
-            row-level security that allows only you to write). Never rely on this passcode for that.
-          </li>
-          <li>Only store text and image or video links. Do not put passwords, API secrets or private details in the content.</li>
+          <li>Admin Portal and Personal Space are strictly protected by Supabase Email + Password authentication and PostgreSQL Row-Level Security (RLS).</li>
+          <li>Local browser passcodes have been permanently disabled.</li>
+          <li>Only Manohar (Super User) can access Personal Space, User Control, Telemetry, and Database Backups.</li>
+          <li>Never put database passwords or API service secrets into public portfolio text fields.</li>
         </ul>
       </section>
     </div>
