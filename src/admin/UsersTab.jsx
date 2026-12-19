@@ -67,28 +67,34 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
     if (!isSuperUser) return;
     fetchData();
 
-    // 1. Polling interval to ensure fresh visitor activity every 6 seconds
+    let syncTimeout = null;
+    const scheduleSync = () => {
+      if (syncTimeout) return;
+      syncTimeout = setTimeout(() => {
+        syncTimeout = null;
+        fetchData(true);
+      }, 1500);
+    };
+
+    // 1. Lightweight polling interval every 10 seconds
     const interval = setInterval(() => {
       fetchData(true);
-    }, 6000);
+    }, 10000);
 
-    // 2. Realtime subscription for instant updates on inserts/updates
+    // 2. Debounced Realtime subscription for instant updates on inserts/updates
     let channel;
     try {
       channel = supabase
         ?.channel("users_tab_realtime_sync")
-        ?.on("postgres_changes", { event: "*", schema: "public", table: "visitor_telemetry" }, () => {
-          fetchData(true);
-        })
-        ?.on("postgres_changes", { event: "*", schema: "public", table: "security_alerts" }, () => {
-          fetchData(true);
-        })
+        ?.on("postgres_changes", { event: "*", schema: "public", table: "visitor_telemetry" }, scheduleSync)
+        ?.on("postgres_changes", { event: "*", schema: "public", table: "security_alerts" }, scheduleSync)
         ?.subscribe();
     } catch {
       /* ignore */
     }
 
     return () => {
+      if (syncTimeout) clearTimeout(syncTimeout);
       clearInterval(interval);
       if (channel && supabase) supabase.removeChannel(channel);
     };
@@ -277,6 +283,7 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
               const isUserBlocked = !!activeBlock || u.is_blocked;
               const hasCritical = u.threat_level === "critical" || isUserBlocked;
               const hasAlert = u.threat_level === "alert";
+              const isLiveNow = Date.now() - new Date(u.last_active_at).getTime() < 90 * 1000;
 
               return (
                 <div
@@ -289,7 +296,14 @@ export default function UsersTab({ currentUserEmail, currentUserRole }) {
                       {isUserBlocked ? <Ban size={18} /> : <User size={18} />}
                     </div>
                     <div className="adm-user-name-box">
-                      <strong>{u.visitor_name || "Anonymous Visitor"}</strong>
+                      <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>{u.visitor_name || "Anonymous Visitor"}</span>
+                        {isLiveNow && (
+                          <span className="adm-mon-live-tag" style={{ fontSize: "10px", padding: "1px 6px" }}>
+                            <span className="adm-mon-live-ping" /> LIVE
+                          </span>
+                        )}
+                      </strong>
                       <span className="adm-user-device">
                         {u.os === "Linux" && (
                           <span style={{ background: "#2563eb", color: "#fff", padding: "1px 5px", borderRadius: "4px", fontSize: "10px", fontWeight: 800, marginRight: "5px" }}>

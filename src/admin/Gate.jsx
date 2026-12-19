@@ -32,7 +32,17 @@ export default function Gate({ onUnlock }) {
     let alive = true;
     const directClient = createClient(supaUrl, supaKey);
     directClient.auth.getSession().then(({ data }) => {
-      if (alive && data?.session?.user) {
+      const em = data?.session?.user?.email?.toLowerCase();
+      if (alive && em) {
+        try {
+          window.sessionStorage.setItem("portfolio.auth_email", em);
+          if (em === "manoharorignal@gmail.com" || em === "pvcmanohar@gmail.com") {
+            window.sessionStorage.setItem("portfolio.super_user", "true");
+            window.sessionStorage.setItem("portfolio.auth_role", "superuser");
+          }
+        } catch {
+          /* ignore */
+        }
         onUnlock();
       }
     }).catch(() => {
@@ -69,13 +79,17 @@ export default function Gate({ onUnlock }) {
       if (!isOwner) {
         const { data: roleRow, error: roleErr } = await directClient
           .from("admin_roles")
-          .select("role")
+          .select("role, is_blocked")
           .eq("email", cleanEmail)
           .maybeSingle();
 
-        if (roleErr || !roleRow) {
+        if (roleErr || !roleRow || roleRow.is_blocked) {
           await directClient.auth.signOut();
-          throw new Error("Access denied: Your account is not authorized to access this admin portal.");
+          throw new Error(
+            roleRow?.is_blocked
+              ? "Access denied: This account has been blocked by the Super User."
+              : "Access denied: Your account is not authorized to access this admin portal."
+          );
         }
       }
 
@@ -96,6 +110,10 @@ export default function Gate({ onUnlock }) {
           window.localStorage.setItem("portfolio.super_user", "true");
           window.sessionStorage.setItem("portfolio.super_user", "true");
           window.sessionStorage.setItem("portfolio.auth_role", "superuser");
+        } else {
+          window.sessionStorage.removeItem("portfolio.super_user");
+          window.localStorage.removeItem("portfolio.super_user");
+          window.sessionStorage.setItem("portfolio.auth_role", roleRow?.role || "viewer");
         }
       } catch {
         /* ignore */

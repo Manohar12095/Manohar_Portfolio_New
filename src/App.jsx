@@ -1,27 +1,32 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
-import SceneBackground from "./components/SceneBackground";
 import Nav from "./components/Nav";
 import Footer from "./components/Footer";
 import AdminBar from "./components/AdminBar";
 import WelcomeGate from "./components/WelcomeGate";
 import EditPortfolioTrigger from "./components/EditPortfolioTrigger";
+import SEOHead from "./components/SEOHead";
 import Home from "./pages/Home";
-import JourneyDetail from "./pages/JourneyDetail";
-import Certificates from "./pages/Certificates";
-import PersonalSpace from "./pages/PersonalSpace";
 import { prefersReducedMotion } from "./hooks/useMotion";
 import { useContent } from "./context/ContentContext";
-import { getStoredVisitorName, initTelemetryTracking } from "./lib/telemetry";
+import { getStoredVisitorName, initTelemetryTracking, trackPageVisit } from "./lib/telemetry";
 import { checkVisitorBlockStatus } from "./lib/blocking";
 import BlockedScreen from "./components/BlockedScreen";
 
-// The admin is its own file, so visitors never download it.
+// Route & 3D WebGL code splitting so initial mobile/laptop load stays fast and responsive.
+const SceneBackground = lazy(() => import("./components/SceneBackground"));
+const JourneyDetail = lazy(() => import("./pages/JourneyDetail"));
+const Certificates = lazy(() => import("./pages/Certificates"));
+const PersonalSpace = lazy(() => import("./pages/PersonalSpace"));
 const AdminApp = lazy(() => import("./admin/AdminApp"));
 
-/** Scrolls to the #section in the URL, or to the top on a new page. */
+/** Scrolls to the #section in the URL, or to the top on a new page, and logs SPA route visits. */
 function ScrollManager() {
   const { pathname, hash } = useLocation();
+  useEffect(() => {
+    trackPageVisit(`${pathname}${hash || ""}`);
+  }, [pathname, hash]);
+
   useEffect(() => {
     if (hash) {
       const id = hash.slice(1);
@@ -43,7 +48,9 @@ function PublicSite() {
   if (!visitorName) {
     return (
       <>
-        <SceneBackground />
+        <Suspense fallback={null}>
+          <SceneBackground />
+        </Suspense>
         <WelcomeGate onEnter={(name) => setVisitorName(name)} />
       </>
     );
@@ -54,17 +61,21 @@ function PublicSite() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <SceneBackground />
+      <Suspense fallback={null}>
+        <SceneBackground />
+      </Suspense>
       <Nav />
       <ScrollManager />
       <div id="main" className="page">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/journey/:slug" element={<JourneyDetail />} />
-          <Route path="/certificates" element={<Certificates />} />
-          <Route path="/personal" element={<PersonalSpace />} />
-          <Route path="*" element={<Home />} />
-        </Routes>
+        <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/journey/:slug" element={<JourneyDetail />} />
+            <Route path="/certificates" element={<Certificates />} />
+            <Route path="/personal" element={<PersonalSpace />} />
+            <Route path="*" element={<Home />} />
+          </Routes>
+        </Suspense>
       </div>
       <Footer />
       <AdminBar />
@@ -114,10 +125,18 @@ export default function App() {
 
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return (
-      <Suspense fallback={<div className="adm-loading">Loading admin…</div>}>
-        <AdminApp />
-      </Suspense>
+      <>
+        <SEOHead />
+        <Suspense fallback={<div className="adm-loading">Loading admin…</div>}>
+          <AdminApp />
+        </Suspense>
+      </>
     );
   }
-  return <PublicSite />;
+  return (
+    <>
+      <SEOHead />
+      <PublicSite />
+    </>
+  );
 }

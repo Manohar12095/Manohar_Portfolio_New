@@ -57,6 +57,11 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
   });
 
   const fetchItems = async () => {
+    if (!isSuperUser) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
     if (!supabase) {
       setItems(DEFAULT_PERSONAL_DOCS);
       setLoading(false);
@@ -76,22 +81,28 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
       }
     } catch (err) {
       console.warn("Error fetching personal items:", err.message);
-      setItems(DEFAULT_PERSONAL_DOCS);
+      setItems([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchItems();
-  }, []);
+    if (isSuperUser) {
+      fetchItems();
+    } else {
+      setItems([]);
+      setLoading(false);
+    }
+  }, [isSuperUser]);
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!supabase) return;
+    if (!supabase || !isSuperUser) return;
 
     const payload = {
       type: form.type,
+      category: form.category ? form.category.trim() : "General",
       title: form.title.trim(),
       content: form.content.trim(),
       media_url: form.media_url.trim(),
@@ -100,13 +111,30 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
     };
 
     try {
-      if (editingItem && editingItem.id && !editingItem.id.startsWith("p")) {
+      if (editingItem && editingItem.id && !String(editingItem.id).startsWith("p")) {
         const { error } = await supabase.from("personal_items").update(payload).eq("id", editingItem.id);
-        if (error) throw error;
+        if (error) {
+          if (error.message && error.message.toLowerCase().includes("category")) {
+            const { category, ...fallbackPayload } = payload;
+            const { error: err2 } = await supabase.from("personal_items").update(fallbackPayload).eq("id", editingItem.id);
+            if (err2) throw err2;
+          } else {
+            throw error;
+          }
+        }
         setStatusMsg("Item updated!");
       } else {
-        const { error } = await supabase.from("personal_items").insert([payload]);
-        if (error) throw error;
+        const insertData = { ...payload, created_at: new Date().toISOString() };
+        const { error } = await supabase.from("personal_items").insert([insertData]);
+        if (error) {
+          if (error.message && error.message.toLowerCase().includes("category")) {
+            const { category, ...fallbackInsert } = insertData;
+            const { error: err2 } = await supabase.from("personal_items").insert([fallbackInsert]);
+            if (err2) throw err2;
+          } else {
+            throw error;
+          }
+        }
         setStatusMsg("Item created!");
       }
 
@@ -121,10 +149,13 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Delete this personal item?")) return;
+    if (!isSuperUser || !confirm("Delete this personal item?")) return;
     if (!supabase) return;
     try {
-      await supabase.from("personal_items").delete().eq("id", id);
+      if (id && !String(id).startsWith("p")) {
+        const { error } = await supabase.from("personal_items").delete().eq("id", id);
+        if (error) throw error;
+      }
       setItems(prev => prev.filter(i => i.id !== id));
       setStatusMsg("Item removed from personal space");
       setTimeout(() => setStatusMsg(""), 3000);
@@ -392,8 +423,34 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
               </div>
             </div>
 
-            <div style={{ padding: "16px", height: "72vh" }}>
+            <div style={{ padding: "16px", height: "72vh", overflowY: "auto" }}>
               {(() => {
+                if (viewingDoc.type === "text" || viewingDoc.type === "note") {
+                  return (
+                    <pre style={{
+                      margin: 0,
+                      padding: "20px",
+                      background: "#0f172a",
+                      color: "#f8fafc",
+                      borderRadius: "10px",
+                      fontFamily: "var(--font-mono, monospace)",
+                      fontSize: "14px",
+                      lineHeight: "1.6",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      minHeight: "100%"
+                    }}>
+                      {viewingDoc.content || "Empty text note"}
+                    </pre>
+                  );
+                }
+                if (viewingDoc.type === "audio") {
+                  return (
+                    <div style={{ display: "grid", placeItems: "center", height: "100%" }}>
+                      <audio src={viewingDoc.media_url} controls autoPlay style={{ width: "100%", maxWidth: "480px" }} />
+                    </div>
+                  );
+                }
                 const driveId = extractDriveId(viewingDoc.media_url) || viewingDoc.file_id;
                 if (driveId) {
                   return (
@@ -404,6 +461,9 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
                       allow="autoplay"
                     />
                   );
+                }
+                if (viewingDoc.type === "video") {
+                  return <video src={viewingDoc.media_url} controls autoPlay style={{ width: "100%", height: "100%", borderRadius: "8px", background: "#000" }} />;
                 }
                 return (
                   <SmartImage src={viewingDoc.media_url} alt={viewingDoc.title} style={{ width: "100%", height: "100%", objectFit: "contain" }} />

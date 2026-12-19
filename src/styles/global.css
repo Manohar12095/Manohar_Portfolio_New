@@ -30,6 +30,9 @@
 
   /* derived from the colours above, so every theme gets them for free */
   --line: color-mix(in srgb, var(--accent) 16%, transparent);
+  --border: var(--line);
+  --text-soft: var(--ink-soft);
+  --bg: var(--bg-1);
   --glass: color-mix(in srgb, var(--surface) 76%, transparent);
   --glass-border: color-mix(in srgb, var(--surface) 95%, transparent);
   --sky-200: var(--bg-1);
@@ -71,13 +74,25 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--font-body);
   font-size: 17px;
   line-height: 1.65;
   color: var(--ink);
-  background: linear-gradient(180deg, var(--bg-1) 0%, var(--bg-2) 38%, var(--bg-3) 72%, var(--bg-1) 100%) fixed;
+  background: var(--bg-1);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--bg-1) 0%, var(--bg-2) 38%, var(--bg-3) 72%, var(--bg-1) 100%);
+  transform: translateZ(0);
 }
 
 img,
@@ -110,6 +125,13 @@ h3 {
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.1;
+}
+
+a,
+button,
+.btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 a {
@@ -5264,4 +5286,467 @@ button:disabled {
   background: var(--surface);
   border-radius: 12px;
   border: 1px solid var(--border);
+}
+
+.personal-editor-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+/* ==========================================================================
+   STARTUP / BUSINESS SHOWCASE (My Journey > Startup)
+   ========================================================================== */
+.detail-grid.is-single-col {
+  grid-template-columns: 1fr;
+}
+
+.businesses-section {
+  margin-top: 32px;
+}
+
+.businesses-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+}
+
+.business-card {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  padding: 28px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: grid;
+  gap: 22px;
+}
+
+.business-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.business-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  flex: 1;
+}
+
+.business-logo-wrap {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1.5px solid var(--sky-300);
+  background: var(--surface);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.business-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.business-titles {
+  min-width: 0;
+}
+
+.business-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.business-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.business-badge.is-role {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.business-badge.is-year {
+  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+  color: var(--accent-2-text);
+  border: 1px solid color-mix(in srgb, var(--accent-2) 28%, transparent);
+}
+
+.business-name {
+  font-size: clamp(1.45rem, 2.5vw, 1.95rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+
+.business-subname {
+  margin-top: 4px;
+  font-size: 1rem;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.business-details {
+  color: var(--ink-soft);
+  font-size: 1rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.business-block {
+  display: grid;
+  gap: 12px;
+}
+
+.business-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+}
+
+.business-services-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.business-service-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--sky-300);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.business-products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.business-product-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.business-product-thumb {
+  aspect-ratio: 16 / 9;
+  background: var(--ph-1);
+  overflow: hidden;
+}
+
+.business-product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.business-product-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.business-product-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.business-product-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent-text);
+}
+
+.business-product-body p {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.business-product-link {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.business-product-link:hover {
+  text-decoration: underline;
+}
+
+.business-socials-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.business-social-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--sky-300);
+  color: var(--ink);
+  font-size: 0.88rem;
+  transition: transform 0.15s, border-color 0.15s;
+}
+
+.business-social-pill:not(.is-static):hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.business-extra-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.business-extra-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+}
+
+.business-extra-item dt {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}
+
+.business-extra-item dd {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.business-extra-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-text);
+}
+
+/* ==========================================================================
+   LAPTOP / TABLET / MOBILE RESPONSIVE POLISH (PUBLIC & ADMIN SHARED LAYOUTS)
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .adm-users-layout {
+    grid-template-columns: 300px 1fr;
+    gap: 16px;
+  }
+  .personal-grid {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 18px;
+  }
+}
+
+@media (max-width: 900px) {
+  .adm-users-layout {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .adm-users-list-pane {
+    max-height: 380px;
+  }
+  .adm-users-detail-pane {
+    max-height: none;
+    padding: 18px;
+  }
+  .adm-personal-intro-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .adm-personal-intro-actions {
+    flex-wrap: wrap;
+  }
+  .adm-roles-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .container {
+    width: min(1240px, calc(100% - 28px));
+  }
+  .section {
+    padding-block: 76px 8px;
+  }
+  .hero {
+    min-height: auto;
+    padding-bottom: 48px;
+  }
+  .hero-cta .btn {
+    flex: 1 1 auto;
+  }
+  .float-tag {
+    font-size: 0.78rem;
+    padding: 6px 12px;
+  }
+  .business-card {
+    padding: 20px 16px;
+  }
+  .business-identity {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .business-visit-btn {
+    width: 100%;
+  }
+  .personal-space-page {
+    padding-top: 88px;
+    padding-bottom: 60px;
+  }
+  .personal-nav-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .personal-grid {
+    grid-template-columns: 1fr;
+  }
+  .personal-viewer-overlay {
+    padding: 10px !important;
+  }
+  .personal-viewer-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .personal-viewer-body {
+    height: 68vh;
+    padding: 10px;
+  }
+  .personal-editor-two-col {
+    grid-template-columns: 1fr;
+  }
+  .personal-gate-card {
+    padding: 26px 20px;
+  }
+  .footer-bottom-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .adm-users-toolbar {
+    flex-direction: column;
+  }
+  .adm-detail-head {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .adm-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .float-tag {
+    display: none;
+  }
+  .business-products-grid,
+  .business-extra-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================================================
+   60 FPS COMPOSITING, SAFE-AREA & TOUCH DEVICE POLISH
+   ===================================================================== */
+
+.section:not(.hero) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 700px;
+}
+
+.sphere {
+  touch-action: none;
+  contain: layout style;
+}
+
+.nav-wrap {
+  padding-top: max(18px, env(safe-area-inset-top));
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
+
+.welcome-gate-overlay,
+.personal-viewer-overlay {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior: contain;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.edit-portfolio-fab {
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+@media (hover: none) {
+  .personal-preview-overlay,
+  .project-live-overlay {
+    opacity: 0.92;
+  }
 }

@@ -1,9 +1,11 @@
 /**
- * Stealth Visitor Telemetry & Real-Time Analytics Tracker (V2.0)
+ * Stealth Visitor Telemetry & Real-Time Analytics Tracker (V2.1)
  * - Unlimited actions, sessions, and security alerts tracking (no 50/100 caps)
  * - Deduplicated single-row visitor profiles with cumulative login counter & full per-login history
  * - Automatic <username>(2) collision handling when another distinct user takes an existing name
- * - Single unified admin telemetry entry across devices
+ * - Single unified admin telemetry entry across devices (verified via Supabase Auth)
+ * - Accurate visible/active time tracking (never inflates when tab is hidden/idle)
+ * - Keepalive flush on page exit + React Router navigation tracking
  */
 import { getAdapter } from "../data/store";
 
@@ -11,9 +13,13 @@ const SESSION_KEY = "portfolio_visitor_session_id";
 const DEVICE_ID_KEY = "portfolio_device_id";
 const SESSION_LOGGED_KEY = "portfolio_session_logged_v2";
 const TAB_COUNTED_KEY = "portfolio_tab_login_counted_v2";
+const WATCH_20S_KEY = "portfolio_watch_20s_logged";
+const ADMIN_WARN_KEY = "portfolio_admin_access_warned";
 const NAME_KEY = "portfolio_visitor_name";
 const PAGES_KEY = "portfolio_visitor_pages";
 const ACTIONS_KEY = "portfolio_visitor_actions";
+
+const OWNER_EMAILS = ["manoharorignal@gmail.com", "pvcmanohar@gmail.com"];
 
 /** Detects device type based on userAgent & touch capabilities */
 function detectDevice() {
@@ -147,6 +153,7 @@ export function resetVisitorSession() {
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_LOGGED_KEY);
   sessionStorage.removeItem(TAB_COUNTED_KEY);
+  sessionStorage.removeItem(WATCH_20S_KEY);
   sessionStorage.removeItem(PAGES_KEY);
   sessionStorage.removeItem(ACTIONS_KEY);
   localStorage.removeItem(NAME_KEY);
@@ -167,16 +174,34 @@ let flushTimer = null;
 let guestDelayTimer = null;
 let secondsSpent = 0;
 let baseDurationSeconds = 0;
+let lastInteractionAt = Date.now();
 let activeRowExists = false;
 let guestRowSessionId = null;
 let loginInFlight = null;
+let lastAlertFingerprint = "";
+let lastAlertTime = 0;
+
+function readPagesCache() {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(PAGES_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePagesCache(pages) {
+  try {
+    sessionStorage.setItem(PAGES_KEY, JSON.stringify(pages));
+  } catch {
+    /* ignore */
+  }
+}
 
 function persistActionsCache() {
   try {
     sessionStorage.setItem(ACTIONS_KEY, JSON.stringify(bufferedActions));
   } catch {
-    // If sessionStorage quota is ever reached on huge sessions, keep full bufferedActions in memory/DB
-    // and only cache the latest 250 in sessionStorage.
     try {
       sessionStorage.setItem(ACTIONS_KEY, JSON.stringify(bufferedActions.slice(-250)));
     } catch {
@@ -185,8 +210,28 @@ function persistActionsCache() {
   }
 }
 
-/** Logs a visitor action (UNLIMITED — never drops actions at 50) */
+/** Helper: true when inside /admin dashboard (where self-tracking & heartbeat must NEVER run) */
+function isOnAdminDashboard() {
+  return typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
+}
+
+/** Records a React Router navigation or hash change cleanly */
+export function trackPageVisit(pathStr) {
+  const current = String(pathStr || window.location.pathname + (window.location.hash || "")).trim() || "/";
+  // Do NOT record internal /admin tab switches or trigger telemetry loops while in /admin
+  if (current.startsWith("/admin")) return;
+  const pages = readPagesCache();
+  if (!pages.includes(current)) {
+    pages.push(current);
+    writePagesCache(pages);
+    logVisitorAction(`Navigated to ${current}`, "navigation");
+  }
+}
+
+/** Logs a visitor action (UNLIMITED — never drops actions) */
 export function logVisitorAction(label, type = "click", meta = {}) {
+  if (isOnAdminDashboard()) return;
+  lastInteractionAt = Date.now();
   const actionObj = {
     type,
     label: String(label || "").slice(0, 120),
@@ -198,23 +243,20 @@ export function logVisitorAction(label, type = "click", meta = {}) {
   persistActionsCache();
 
   // Quick async flush if session row is already created
-  flushTelemetryData(true);
+  flushTelemetryData(false);
 }
 
 /**
- * Checks if the current visitor is the Super User (Manohar).
- * Super User activities are tracked in telemetry logs, but excluded from intrusion alerts.
+ * Checks if the current visitor is the authenticated Super User (Manohar).
+ * NEVER grants immunity merely because a visitor typed "Manohar" in the public WelcomeGate!
  */
 export function isSuperUserVisitor() {
   try {
-    const visitorName = (getStoredVisitorName() || "").trim().toLowerCase();
-    if (visitorName === "manohar" || visitorName === "manoharorignal" || visitorName === "pvcmanohar") return true;
     if (typeof window !== "undefined") {
       if (sessionStorage.getItem("portfolio.super_user") === "true") return true;
-      if (localStorage.getItem("portfolio.super_user") === "true") return true;
       if (sessionStorage.getItem("portfolio.auth_role") === "superuser") return true;
       const email = (sessionStorage.getItem("portfolio.auth_email") || "").toLowerCase();
-      if (email === "manoharorignal@gmail.com" || email === "pvcmanohar@gmail.com") return true;
+      if (OWNER_EMAILS.includes(email)) return true;
     }
   } catch {
     /* ignore */
@@ -230,22 +272,30 @@ export async function recordSecurityAlert({ event_type, severity = "critical", d
   const adapter = getAdapter();
   const supabase = adapter?.supabase;
 
-  // RULE: If Super User (Manohar) is using the website:
-  // Track user activity in telemetry & action stream, but DO NOT create security alerts!
+  // RULE: Only authenticated Super User (Manohar) is exempt from intrusion alerts
   if (isSuperUserVisitor()) {
     logVisitorAction(`SUPER USER ACTIVITY: ${event_type}`, "activity", { severity, details });
     return;
   }
 
-  // Ensure a guest telemetry row exists if an anonymous visitor triggers a threat on WelcomeGate
-  if (!activeRowExists && !window.location.pathname.startsWith("/admin")) {
+  // Deduplicate rapid duplicate events within 500ms (e.g., overlapping click handlers)
+  const upperType = String(event_type || "").toUpperCase();
+  const fp = `${upperType}:${details}`;
+  const now = Date.now();
+  if (fp === lastAlertFingerprint && now - lastAlertTime < 500) {
+    return;
+  }
+  lastAlertFingerprint = fp;
+  lastAlertTime = now;
+
+  // Ensure a guest telemetry row exists if an anonymous visitor triggers a threat before entering name
+  if (!activeRowExists && !window.location.pathname.startsWith("/admin") && !window.location.pathname.startsWith("/personal")) {
     await recordVisitorLogin(`Guest (${snapshot.os})`, { isInitial: true });
   }
 
   const sessionId = getOrCreateSessionId();
 
   let normalizedSeverity = severity;
-  const upperType = String(event_type || "").toUpperCase();
   if (
     upperType === "WEBSITE_LINK_CLICK" ||
     upperType === "CERTIFICATE_DOWNLOAD" ||
@@ -285,7 +335,8 @@ export async function recordSecurityAlert({ event_type, severity = "critical", d
 
     if (activeRowExists) {
       try {
-        const threatLevel = normalizedSeverity === "critical" ? "critical" : normalizedSeverity === "yellow" ? "alert" : "normal";
+        const threatLevel =
+          normalizedSeverity === "critical" ? "critical" : normalizedSeverity === "yellow" ? "alert" : "normal";
         supabase
           .from("visitor_telemetry")
           .update({
@@ -323,7 +374,6 @@ function isSameVisitorIdentity(row, deviceId, snapshot) {
   if (row.device_id && deviceId && row.device_id === deviceId) {
     return true;
   }
-  // Legacy rows created before V2.0 had no device_id: match exact device fingerprint
   if (!row.device_id) {
     return (
       row.os === snapshot.os &&
@@ -402,8 +452,8 @@ async function upsertTelemetrySafe(supabase, payload, isUpdate = false, matchSes
 export async function recordVisitorLogin(name, options = {}) {
   const run = async () => {
     const isInitial = !!options?.isInitial;
-    const isAdmin = !!options?.isAdmin;
-    const email = options?.email ? String(options.email).trim().toLowerCase() : null;
+    let isAdmin = !!options?.isAdmin;
+    let email = options?.email ? String(options.email).trim().toLowerCase() : null;
     const forceCount = !!options?.forceCount;
 
     const snapshot = getClientTelemetrySnapshot();
@@ -411,25 +461,38 @@ export async function recordVisitorLogin(name, options = {}) {
     const adapter = getAdapter();
     const supabase = adapter?.supabase;
 
+    // Automatically recognize authenticated admin session even when opening public pages!
+    if (supabase && !isAdmin && !isInitial) {
+      try {
+        const { data: authData } = await supabase.auth.getSession();
+        const authEmail = authData?.session?.user?.email?.toLowerCase();
+        if (authEmail) {
+          email = email || authEmail;
+          if (OWNER_EMAILS.includes(authEmail)) {
+            isAdmin = true;
+            try {
+              sessionStorage.setItem("portfolio.auth_email", authEmail);
+              sessionStorage.setItem("portfolio.super_user", "true");
+              sessionStorage.setItem("portfolio.auth_role", "superuser");
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     let rawName = String(name || "").trim().slice(0, 80);
     if (!rawName) {
       rawName = `Guest (${snapshot.os})`;
     }
 
     const initialPage = window.location.pathname + (window.location.hash || "");
-    let localPages = [];
-    try {
-      localPages = JSON.parse(sessionStorage.getItem(PAGES_KEY) || "[]");
-      if (!Array.isArray(localPages)) localPages = [];
-    } catch {
-      localPages = [];
-    }
+    const localPages = readPagesCache();
     if (!localPages.includes(initialPage)) localPages.push(initialPage);
-    try {
-      sessionStorage.setItem(PAGES_KEY, JSON.stringify(localPages));
-    } catch {
-      /* ignore */
-    }
+    writePagesCache(localPages);
 
     let finalName = rawName;
     let targetSessionId = getOrCreateSessionId();
@@ -438,12 +501,9 @@ export async function recordVisitorLogin(name, options = {}) {
     if (supabase) {
       try {
         if (isAdmin) {
-          // ADMIN SINGLE LOGIN ACROSS ALL DEVICES:
-          // Reuse existing admin record even when signing in from another device/OS/browser.
           const isOwner =
-            email === "manoharorignal@gmail.com" ||
-            email === "pvcmanohar@gmail.com" ||
-            ["manoharorignal", "pvcmanohar", "manohar"].includes(rawName.toLowerCase());
+            OWNER_EMAILS.includes(email || "") ||
+            ["manoharorignal", "pvcmanohar", "manohar"].includes(stripDuplicateSuffix(rawName).toLowerCase());
 
           let query = supabase
             .from("visitor_telemetry")
@@ -454,18 +514,16 @@ export async function recordVisitorLogin(name, options = {}) {
           if (isOwner) {
             query = query.in("visitor_name", ["manoharorignal", "Manohar", "manohar", "pvcmanohar"]);
           } else {
-            query = query.ilike("visitor_name", escapeIlike(rawName));
+            query = query.ilike("visitor_name", escapeIlike(stripDuplicateSuffix(rawName)));
           }
 
           const { data: candidates } = await query.limit(25);
           if (Array.isArray(candidates) && candidates.length > 0) {
-            // Prefer 'manoharorignal' for owner if present, otherwise top row
             matchedRow =
               (isOwner && candidates.find((r) => (r.visitor_name || "").toLowerCase() === "manoharorignal")) ||
               candidates[0];
           }
         } else if (isInitial) {
-          // Guest placeholder: reuse existing Guest row for this device_id if any
           const { data: guestRows } = await supabase
             .from("visitor_telemetry")
             .select("*")
@@ -477,8 +535,6 @@ export async function recordVisitorLogin(name, options = {}) {
             matchedRow = guestRows[0];
           }
         } else {
-          // REGULAR VISITOR:
-          // Check all existing rows sharing the same base name (including "(2)", "(3)", etc.)
           const baseName = stripDuplicateSuffix(rawName);
           const { data: nameCandidates } = await supabase
             .from("visitor_telemetry")
@@ -491,8 +547,6 @@ export async function recordVisitorLogin(name, options = {}) {
             baseRegex.test(String(r.visitor_name || "").trim())
           );
 
-          // 1. Check if THIS user already has an entry (same browser device_id or legacy device fingerprint)
-          // Prefer exact match with rawName first, then any suffix variant belonging to this same device
           matchedRow =
             matchingRows.find(
               (r) =>
@@ -502,7 +556,6 @@ export async function recordVisitorLogin(name, options = {}) {
             matchingRows.find((r) => isSameVisitorIdentity(r, deviceId, snapshot)) ||
             null;
 
-          // 2. If NO existing row belongs to this user, check if name is already taken by another user!
           if (!matchedRow) {
             const takenNames = new Set(
               matchingRows.map((r) => String(r.visitor_name || "").trim().toLowerCase())
@@ -531,7 +584,6 @@ export async function recordVisitorLogin(name, options = {}) {
         setStoredVisitorName(finalName);
       }
 
-      // Check whether this visit/login was already counted in this tab
       const tabKey = `${targetSessionId}:${finalName}:${isAdmin ? "admin" : "public"}`;
       const alreadyCounted = sessionStorage.getItem(TAB_COUNTED_KEY) === tabKey && !forceCount;
 
@@ -579,11 +631,7 @@ export async function recordVisitorLogin(name, options = {}) {
       const mergedActions = mergeActions(matchedRow.actions, bufferedActions);
       bufferedActions = mergedActions;
       persistActionsCache();
-      try {
-        sessionStorage.setItem(PAGES_KEY, JSON.stringify(mergedPages));
-      } catch {
-        /* ignore */
-      }
+      writePagesCache(mergedPages);
 
       baseDurationSeconds = Number(matchedRow.duration_seconds) || 0;
       activeRowExists = true;
@@ -600,6 +648,7 @@ export async function recordVisitorLogin(name, options = {}) {
           actions: mergedActions,
           login_count: nextCount,
           login_history: existingHistory,
+          ...(isAdmin ? { threat_level: "normal" } : {}),
         };
         await upsertTelemetrySafe(supabase, updatePayload, true, targetSessionId);
       }
@@ -607,13 +656,11 @@ export async function recordVisitorLogin(name, options = {}) {
       return { sessionId: targetSessionId, name: finalName, loginCount: nextCount };
     }
 
-    // New distinct user!
-    // If this browser just created a temporary Guest row in this tab, upgrade it in place instead of leaving a Guest row.
+    // New distinct user
     if (!isInitial && !isAdmin && guestRowSessionId) {
       targetSessionId = guestRowSessionId;
       guestRowSessionId = null;
     } else if (!isInitial && !isAdmin) {
-      // Fresh distinct user (e.g. second user on shared browser or first visit): use clean session_id
       const existingStoredName = getStoredVisitorName();
       if (existingStoredName && existingStoredName.toLowerCase() !== finalName.toLowerCase()) {
         targetSessionId = "vis_" + Math.random().toString(36).substring(2, 10) + "_" + Date.now().toString(36);
@@ -670,33 +717,49 @@ export async function recordVisitorLogin(name, options = {}) {
     return { sessionId: targetSessionId, name: finalName, loginCount: 1 };
   };
 
-  // Serialize calls so concurrent mount/submit never races into duplicate inserts
   const nextPromise = (loginInFlight || Promise.resolve()).then(run, run);
   loginInFlight = nextPromise.catch(() => {});
   return nextPromise;
 }
 
-/** Flushes telemetry updates to Supabase */
-function flushTelemetryData() {
-  if (!activeRowExists) return;
+/** Flushes telemetry updates to Supabase; uses fetch(keepalive) when exiting page */
+function flushTelemetryData(useKeepalive = false) {
+  if (!activeRowExists || isOnAdminDashboard()) return;
   const sessionId = getOrCreateSessionId();
   const adapter = getAdapter();
   const supabase = adapter?.supabase;
   if (!supabase) return;
 
-  let pages = [];
-  try {
-    pages = JSON.parse(sessionStorage.getItem(PAGES_KEY) || "[]");
-  } catch {
-    pages = [];
-  }
-
+  const pages = readPagesCache();
   const updatePayload = {
     last_active_at: new Date().toISOString(),
     duration_seconds: baseDurationSeconds + secondsSpent,
     pages_viewed: pages,
     actions: bufferedActions,
   };
+
+  if (useKeepalive && typeof fetch === "function") {
+    try {
+      const supaUrl = supabase.supabaseUrl;
+      const supaKey = supabase.supabaseKey;
+      if (supaUrl && supaKey) {
+        fetch(`${supaUrl}/rest/v1/visitor_telemetry?session_id=eq.${encodeURIComponent(sessionId)}`, {
+          method: "PATCH",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            apikey: supaKey,
+            Authorization: `Bearer ${supaKey}`,
+            Prefer: "return=minimal",
+          },
+          body: JSON.stringify(updatePayload),
+        }).catch(() => {});
+        return;
+      }
+    } catch {
+      /* fallback to normal client update */
+    }
+  }
 
   supabase
     .from("visitor_telemetry")
@@ -715,49 +778,38 @@ export function initTelemetryTracking() {
 
   getOrCreateDeviceId();
   const name = getStoredVisitorName();
-  const isAdminRoute = window.location.pathname.startsWith("/admin");
+  const isAdminRoute = window.location.pathname.startsWith("/admin") || window.location.pathname.startsWith("/personal");
 
   if (name) {
-    // Returning visitor with saved name: reuse row and count this visit once per tab
     recordVisitorLogin(name, { isAdmin: isAdminRoute && isSuperUserVisitor() });
   } else if (!isAdminRoute) {
-    // Do not create a Guest row instantly on initial load; wait 10s so normal users
-    // entering their name in WelcomeGate upgrade smoothly with zero stray Guest rows.
     guestDelayTimer = setTimeout(() => {
-      if (!getStoredVisitorName() && !activeRowExists && !window.location.pathname.startsWith("/admin")) {
+      if (!getStoredVisitorName() && !activeRowExists && !window.location.pathname.startsWith("/admin") && !window.location.pathname.startsWith("/personal")) {
         recordVisitorLogin(`Guest (${detectOS()})`, { isInitial: true });
       }
     }, 10000);
   }
 
-  // 1. Pages and sections observer
-  let pages = [];
-  try {
-    pages = JSON.parse(sessionStorage.getItem(PAGES_KEY) || "[]");
-  } catch {
-    pages = [];
-  }
+  // Track initial route and browser history navigation
+  trackPageVisit(window.location.pathname + (window.location.hash || ""));
+  const onNavChange = () => trackPageVisit(window.location.pathname + (window.location.hash || ""));
+  window.addEventListener("hashchange", onNavChange);
+  window.addEventListener("popstate", onNavChange);
 
-  const trackCurrentPage = () => {
-    const current = window.location.pathname + (window.location.hash || "");
-    if (!pages.includes(current)) {
-      pages.push(current);
-      try {
-        sessionStorage.setItem(PAGES_KEY, JSON.stringify(pages));
-      } catch {
-        /* ignore */
-      }
-      logVisitorAction(`Navigated to ${current}`, "navigation");
-    }
+  // Track user engagement so hidden or idle tabs don't accrue fake hours
+  const markActive = () => {
+    lastInteractionAt = Date.now();
   };
+  window.addEventListener("scroll", markActive, { passive: true });
+  window.addEventListener("keydown", markActive, { passive: true });
+  window.addEventListener("pointerdown", markActive, { passive: true });
+  window.addEventListener("touchstart", markActive, { passive: true });
 
-  trackCurrentPage();
-  window.addEventListener("hashchange", trackCurrentPage);
-  window.addEventListener("popstate", trackCurrentPage);
-
-  // 2. Global Button / Action Click Interceptor
+  // Global Button / Action Click Interceptor (public site only; never tracks admin controls)
   const handleClick = (e) => {
     try {
+      if (isOnAdminDashboard()) return;
+      markActive();
       const target = e.target.closest(
         "button, a, [role='button'], .project-card, .reel, .chip, .tag, .social-row a, .channel-btn, .channel-value-link, .welcome-gate-btn"
       );
@@ -776,27 +828,16 @@ export function initTelemetryTracking() {
       }
 
       if (label) {
-        logVisitorAction(`Clicked ${label.slice(0, 60)}`, "click", {
+        const linkElem = target.tagName.toLowerCase() === "a" ? target : target.closest("a");
+        const href = linkElem ? linkElem.getAttribute("href") || linkElem.href || "" : null;
+
+        // Routine link & button clicks go into the user's Action Click Stream (not security_alerts!)
+        logVisitorAction(`Clicked ${label.slice(0, 60)}`, linkElem ? "link" : "click", {
           tag: target.tagName.toLowerCase(),
-          href: target.href || null,
+          href,
         });
 
-        // 1. GREEN ALERT: Website link clicks
-        const linkElem = target.tagName.toLowerCase() === "a" ? target : target.closest("a");
-        if (linkElem) {
-          const href = linkElem.getAttribute("href") || linkElem.href || "";
-          const isExternal = /^https?:\/\/|^mailto:|^tel:/i.test(href);
-          const linkKind = isExternal ? "External Outbound Link" : "Website Navigation Link";
-
-          recordSecurityAlert({
-            event_type: "WEBSITE_LINK_CLICK",
-            severity: "green",
-            details: `Safe: Visitor clicked ${linkKind}: "${label.slice(0, 50) || href}" (${href})`,
-            metadata: { href, is_external: isExternal, tag: linkElem.tagName },
-          });
-        }
-
-        // 2. RED ALERT: Content sharing attempt
+        // RED ALERT: Content sharing attempt
         const isShare =
           /share|forward|tweet|post|copy\s*link/i.test(label) ||
           /share|social-share/i.test(target.className || "") ||
@@ -807,11 +848,11 @@ export function initTelemetryTracking() {
             event_type: "CONTENT_SHARE_ATTEMPT",
             severity: "critical",
             details: `CRITICAL: Visitor attempted to share website link or content: "${label.slice(0, 80)}"`,
-            metadata: { label, href: target.href || null },
+            metadata: { label, href },
           });
         }
 
-        // 3. GREEN ALERT: Certificate / document download
+        // GREEN MILESTONE ALERT: Certificate / resume / document download
         const isDownload =
           target.hasAttribute("download") ||
           target.classList?.contains("nav-resume") ||
@@ -824,7 +865,7 @@ export function initTelemetryTracking() {
             event_type: "CERTIFICATE_DOWNLOAD",
             severity: "green",
             details: `Safe: Visitor downloaded or viewed certificate/document: "${label.slice(0, 80)}"`,
-            metadata: { target_tag: target.tagName, href: target.href || null },
+            metadata: { target_tag: target.tagName, href },
           });
         }
       }
@@ -834,8 +875,9 @@ export function initTelemetryTracking() {
   };
   document.addEventListener("click", handleClick, { passive: true, capture: true });
 
-  // 3. Security Listeners: Screenshots, Video Recording & DevTools
+  // Security Listeners: Screenshots, Video Recording & DevTools (paused inside /admin dashboard)
   const handleKeydown = (e) => {
+    if (isOnAdminDashboard()) return;
     if (e.key === "PrintScreen") {
       recordSecurityAlert({
         event_type: "SCREENSHOT_ATTEMPT",
@@ -892,8 +934,9 @@ export function initTelemetryTracking() {
   };
   window.addEventListener("keydown", handleKeydown, { passive: true });
 
-  // 4. Right-click Context Menu alert
+  // Right-click Context Menu alert
   const handleContextMenu = () => {
+    if (isOnAdminDashboard()) return;
     recordSecurityAlert({
       event_type: "RIGHT_CLICK_INSPECT",
       severity: "critical",
@@ -902,8 +945,9 @@ export function initTelemetryTracking() {
   };
   window.addEventListener("contextmenu", handleContextMenu, { passive: true });
 
-  // 5. Text / Content Copy alert
+  // Text / Content Copy alert
   const handleCopy = () => {
+    if (isOnAdminDashboard()) return;
     const selectedText = window.getSelection()?.toString() || "";
     recordSecurityAlert({
       event_type: "CONTENT_COPY_ATTEMPT",
@@ -950,49 +994,98 @@ export function initTelemetryTracking() {
     /* ignore */
   }
 
-  // 5. Admin Navigation Alert (YELLOW WARNING) for non-superusers entering /admin
-  if (isAdminRoute && !isSuperUserVisitor()) {
-    recordSecurityAlert({
-      event_type: "ADMIN_PORTAL_ACCESSED",
-      severity: "yellow",
-      details: "Warning: Visitor navigated directly to /admin sign-in screen",
-    });
+  // Admin / Personal Navigation Alert (YELLOW WARNING) ONLY for non-owner visitors (strictly 1x per session)
+  if (isAdminRoute && !isSuperUserVisitor() && !sessionStorage.getItem(ADMIN_WARN_KEY)) {
+    const adapter = getAdapter();
+    const supa = adapter?.supabase;
+    const dispatchPortalWarning = () => {
+      if (isSuperUserVisitor()) return;
+      try {
+        sessionStorage.setItem(ADMIN_WARN_KEY, "1");
+      } catch {
+        /* ignore */
+      }
+      recordSecurityAlert({
+        event_type: "ADMIN_PORTAL_ACCESSED",
+        severity: "yellow",
+        details: `Warning: Visitor navigated directly to ${window.location.pathname} sign-in screen`,
+      });
+    };
+    if (supa?.auth) {
+      supa.auth
+        .getSession()
+        .then(({ data }) => {
+          const email = data?.session?.user?.email?.toLowerCase();
+          if (email && OWNER_EMAILS.includes(email)) {
+            try {
+              sessionStorage.setItem("portfolio.auth_email", email);
+              sessionStorage.setItem("portfolio.super_user", "true");
+              sessionStorage.setItem("portfolio.auth_role", "superuser");
+            } catch {
+              /* ignore */
+            }
+            return;
+          }
+          dispatchPortalWarning();
+        })
+        .catch(dispatchPortalWarning);
+    } else {
+      dispatchPortalWarning();
+    }
   }
 
-  // 6. Fast Heartbeat (every 5 seconds)
-  let logged20sWatch = false;
+  // Fast Heartbeat (every 5 seconds while on public pages, visible & engaged within 2 min idle window)
   flushTimer = setInterval(() => {
-    secondsSpent += 5;
-    if (secondsSpent >= 20 && !logged20sWatch) {
-      logged20sWatch = true;
-      recordSecurityAlert({
-        event_type: "WATCH_TIME_20S",
-        severity: "green",
-        details: "Activity: Visitor watched website content for more than 20 seconds",
-      });
+    if (isOnAdminDashboard()) return;
+    const isVisible = document.visibilityState === "visible";
+    const isEngaged = Date.now() - lastInteractionAt < 120000;
+    if (isVisible && isEngaged) {
+      secondsSpent += 5;
+      if (secondsSpent >= 20 && !sessionStorage.getItem(WATCH_20S_KEY)) {
+        try {
+          sessionStorage.setItem(WATCH_20S_KEY, "1");
+        } catch {
+          /* ignore */
+        }
+        recordSecurityAlert({
+          event_type: "WATCH_TIME_20S",
+          severity: "green",
+          details: "Activity: Visitor watched website content for more than 20 seconds",
+        });
+      }
+      flushTelemetryData(false);
     }
-    flushTelemetryData();
   }, 5000);
 
   const onVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
-      flushTelemetryData();
+      flushTelemetryData(true);
+    } else {
+      lastInteractionAt = Date.now();
     }
   };
+  const onPageHide = () => flushTelemetryData(true);
 
   document.addEventListener("visibilitychange", onVisibilityChange);
-  window.addEventListener("beforeunload", () => flushTelemetryData());
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("beforeunload", onPageHide);
 
   return () => {
     activeTrackingInitialized = false;
     clearTimeout(guestDelayTimer);
     clearInterval(flushTimer);
-    window.removeEventListener("hashchange", trackCurrentPage);
-    window.removeEventListener("popstate", trackCurrentPage);
+    window.removeEventListener("hashchange", onNavChange);
+    window.removeEventListener("popstate", onNavChange);
+    window.removeEventListener("scroll", markActive);
+    window.removeEventListener("keydown", markActive);
+    window.removeEventListener("pointerdown", markActive);
+    window.removeEventListener("touchstart", markActive);
     document.removeEventListener("click", handleClick, { capture: true });
     window.removeEventListener("keydown", handleKeydown);
     window.removeEventListener("contextmenu", handleContextMenu);
     document.removeEventListener("copy", handleCopy);
     document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("beforeunload", onPageHide);
   };
 }

@@ -59,45 +59,82 @@ function Shell({ onLock }) {
   const { hash } = useLocation();
   const [epoch, setEpoch] = useState(0); // bumping this re-creates the editors after Discard
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [userRole, setUserRole] = useState("superuser");
+  const [userRole, setUserRole] = useState("viewer"); // Default least-privilege until Supabase session resolves
   const [userEmail, setUserEmail] = useState("");
+  const [roleChecked, setRoleChecked] = useState(false);
 
   const adapter = getAdapter();
   const supabase = adapter?.supabase;
 
   // Determine user role from Supabase session & admin_roles
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setRoleChecked(true);
+      onLock();
+      return;
+    }
+    let alive = true;
     supabase.auth.getSession().then(async ({ data }) => {
+      if (!alive) return;
       const email = data?.session?.user?.email?.toLowerCase();
-      if (email) {
-        setUserEmail(email);
-        if (email === "manoharorignal@gmail.com" || email === "pvcmanohar@gmail.com") {
-          setUserRole("superuser");
-        } else {
+      if (!email) {
+        onLock();
+        return;
+      }
+      setUserEmail(email);
+      try {
+        window.sessionStorage.setItem("portfolio.auth_email", email);
+      } catch {
+        /* ignore */
+      }
+      if (email === "manoharorignal@gmail.com" || email === "pvcmanohar@gmail.com") {
+        setUserRole("superuser");
+        try {
+          window.sessionStorage.setItem("portfolio.super_user", "true");
+          window.sessionStorage.setItem("portfolio.auth_role", "superuser");
+        } catch {
+          /* ignore */
+        }
+        setRoleChecked(true);
+      } else {
+        try {
+          const { data: roleData } = await supabase
+            .from("admin_roles")
+            .select("role, is_blocked")
+            .eq("email", email)
+            .maybeSingle();
+          if (!alive) return;
+          if (!roleData || roleData.is_blocked) {
+            onLock();
+            return;
+          }
+          const resolvedRole = roleData.role || "viewer";
+          setUserRole(resolvedRole);
           try {
-            const { data: roleData } = await supabase
-              .from("admin_roles")
-              .select("role")
-              .eq("email", email)
-              .maybeSingle();
-            if (roleData?.role) {
-              setUserRole(roleData.role);
+            window.sessionStorage.setItem("portfolio.auth_role", resolvedRole);
+            if (resolvedRole === "superuser") {
+              window.sessionStorage.setItem("portfolio.super_user", "true");
             } else {
-              setUserRole("viewer");
+              window.sessionStorage.removeItem("portfolio.super_user");
             }
           } catch {
-            setUserRole("viewer");
+            /* ignore */
           }
+        } catch {
+          if (alive) setUserRole("viewer");
+        } finally {
+          if (alive) setRoleChecked(true);
         }
       }
     });
-  }, [supabase]);
+    return () => { alive = false; };
+  }, [supabase, onLock]);
 
   const isSuperUser =
-    userRole === "superuser" ||
-    userEmail === "manoharorignal@gmail.com" ||
-    userEmail === "pvcmanohar@gmail.com";
+    roleChecked &&
+    (userRole === "superuser" ||
+      userEmail === "manoharorignal@gmail.com" ||
+      userEmail === "pvcmanohar@gmail.com");
 
   // Filter tabs by role:
   // - Super User has access to every single tab.
@@ -224,6 +261,10 @@ function Shell({ onLock }) {
 
   const isViewer = userRole === "viewer";
 
+  if (!roleChecked) {
+    return <div className="adm-loading">Verifying permissions…</div>;
+  }
+
   return (
     <div className="adm-shell">
       <a className="skip" href="#adm-main">
@@ -349,6 +390,10 @@ export default function AdminApp() {
   const lock = useCallback(async () => {
     endSession();
     try {
+      window.sessionStorage.removeItem("portfolio.super_user");
+      window.sessionStorage.removeItem("portfolio.auth_email");
+      window.sessionStorage.removeItem("portfolio.auth_role");
+      window.localStorage.removeItem("portfolio.super_user");
       const adapter = getAdapter();
       if (typeof adapter?.signOut === "function") {
         await adapter.signOut();

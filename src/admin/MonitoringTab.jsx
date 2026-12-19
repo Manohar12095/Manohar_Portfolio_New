@@ -160,38 +160,48 @@ export default function MonitoringTab() {
     fetchAllData();
   }, []);
 
-  // Supabase Realtime Channel: INSTANT push updates (zero latency)
+  // Supabase Realtime Channel (debounced so rapid heartbeats never flood queries)
   useEffect(() => {
     if (!supabase) return;
+
+    let syncTimeout = null;
+    const scheduleSync = () => {
+      if (syncTimeout) return;
+      syncTimeout = setTimeout(() => {
+        syncTimeout = null;
+        fetchAllData(true);
+      }, 1500);
+    };
 
     const channel = supabase
       .channel("monitoring_realtime_feed")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "visitor_telemetry" },
-        () => fetchAllData(true)
+        scheduleSync
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "security_alerts" },
-        () => fetchAllData(true)
+        scheduleSync
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "contact_messages" },
-        () => fetchAllData(true)
+        scheduleSync
       )
       .subscribe();
 
     return () => {
+      if (syncTimeout) clearTimeout(syncTimeout);
       supabase.removeChannel(channel);
     };
   }, [supabase]);
 
-  // Fallback Polling heartbeat
+  // Lightweight fallback polling heartbeat
   useEffect(() => {
     if (!autoRefresh) return;
-    const interval = setInterval(() => fetchAllData(true), 6000);
+    const interval = setInterval(() => fetchAllData(true), 10000);
     return () => clearInterval(interval);
   }, [autoRefresh]);
 
@@ -229,10 +239,10 @@ export default function MonitoringTab() {
   // Metrics computation
   const stats = useMemo(() => {
     const total = telemetry.length;
-    // Active within last 3 minutes
-    const threeMinAgo = Date.now() - 3 * 60 * 1000;
+    // Active within last 90 seconds
+    const liveCutoff = Date.now() - 90 * 1000;
     const active = telemetry.filter(
-      (v) => new Date(v.last_active_at).getTime() > threeMinAgo
+      (v) => new Date(v.last_active_at).getTime() > liveCutoff
     ).length;
     const totalDuration = telemetry.reduce(
       (sum, v) => sum + (v.duration_seconds || 0),
@@ -247,7 +257,13 @@ export default function MonitoringTab() {
       else desktop++;
     });
 
-    const activeThreats = securityAlerts.filter((a) => !a.is_resolved).length;
+    const activeThreats = securityAlerts.filter(
+      (a) =>
+        !a.is_resolved &&
+        a.severity !== "green" &&
+        a.severity !== "normal" &&
+        a.severity !== "info"
+    ).length;
 
     return { total, active, avgDuration, mobile, desktop, activeThreats };
   }, [telemetry, securityAlerts]);
@@ -271,6 +287,11 @@ export default function MonitoringTab() {
     const title = content?.settings?.seoTitle || "";
     const desc = content?.settings?.seoDescription || "";
     const siteUrl = content?.site?.url || "";
+    const hasCanonical = typeof document !== "undefined" && Boolean(document.querySelector('link[rel="canonical"]')?.getAttribute("href"));
+    const hasLiveSchema = typeof document !== "undefined" && Boolean(document.getElementById("seo-live-schema") || document.getElementById("seo-base-schema"));
+    const hasViewportFit = typeof document !== "undefined" && (document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "").includes("viewport-fit=cover");
+    const keywordsMeta = typeof document !== "undefined" ? (document.querySelector('meta[name="keywords"]')?.getAttribute("content") || "") : "";
+    const startupCount = (content?.journey || []).find((j) => j.slug === "startup")?.businesses?.length || 0;
 
     return [
       {
@@ -286,16 +307,40 @@ export default function MonitoringTab() {
         note: `${desc.length} characters (ideal: 110 - 160)`,
       },
       {
-        name: "Open Graph Social Sharing",
-        value: "og:image, og:title, og:description, og:url",
-        status: "pass",
-        note: "Configured with SVG branding banner in index.html",
+        name: "Dynamic SEO Keywords",
+        value: keywordsMeta ? `${keywordsMeta.split(",").length} active keywords` : "Default meta keywords",
+        status: keywordsMeta.length > 20 ? "pass" : "warn",
+        note: "Auto-synced per route with skills, projects & startup brands",
       },
       {
-        name: "Favicon & Apple Touch Icon",
-        value: "/favicon.svg",
+        name: "Canonical URL",
+        value: hasCanonical ? "Active (<link rel=\"canonical\">)" : "Missing",
+        status: hasCanonical ? "pass" : "warn",
+        note: "Prevents duplicate URL indexing across routes",
+      },
+      {
+        name: "JSON-LD Structured Data",
+        value: hasLiveSchema ? `Person, WebSite, WebPage, ItemList${startupCount ? `, ${startupCount} Organizations` : ""}` : "Not detected",
+        status: hasLiveSchema ? "pass" : "warn",
+        note: "Rich Schema.org graph injected dynamically by SEOHead",
+      },
+      {
+        name: "Crawler Directives (robots.txt & sitemap.xml)",
+        value: "/robots.txt · /sitemap.xml",
         status: "pass",
-        note: "Custom SVG SM monogram icon detected",
+        note: "Public routes indexed; /admin & /personal disallowed & noindex",
+      },
+      {
+        name: "Open Graph & Twitter Cards",
+        value: "og:image, og:title, og:description, twitter:card",
+        status: "pass",
+        note: "Dynamic per-route social cards + SVG sharing banner",
+      },
+      {
+        name: "Cross-Device Viewport & Favicon",
+        value: hasViewportFit ? "viewport-fit=cover + /favicon.svg" : "/favicon.svg",
+        status: hasViewportFit ? "pass" : "warn",
+        note: "Safe-area notch support & lightweight 629B vector icon",
       },
       {
         name: "Production URL",
@@ -407,7 +452,7 @@ export default function MonitoringTab() {
                 🔴 Security Alerts &amp; Intrusion Detection ({securityAlerts.length})
               </h3>
               <p className="adm-help" style={{ margin: "3px 0 0", color: "#b91c1c" }}>
-                Color-coded security events: Green (Link clicks, cert downloads, &gt;20s watch), Yellow (Login screens, F12 inspect), Red (Screenshots, screen recording, tampering).
+                Red (Failed logins, screenshots, copy, share, right-click), Yellow (DevTools, /admin or /personal visits), Green (Cert downloads &amp; 20s watch milestones). Routine link clicks appear in user action streams.
               </p>
             </div>
           </div>
@@ -724,7 +769,7 @@ export default function MonitoringTab() {
                   const pages = Array.isArray(v.pages_viewed) ? v.pages_viewed : [];
                   const actions = Array.isArray(v.actions) ? v.actions : [];
                   const loginCount = Math.max(1, Number(v.login_count) || 1);
-                  const isRecent = Date.now() - new Date(v.last_active_at).getTime() < 3 * 60 * 1000;
+                  const isRecent = Date.now() - new Date(v.last_active_at).getTime() < 90 * 1000;
                   const isThreat = v.threat_level === "alert" || v.threat_level === "critical";
 
                   return (
@@ -954,7 +999,7 @@ export default function MonitoringTab() {
               <div>
                 <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
                   Visitor Report: {selectedVisitor.visitor_name}
-                  {selectedVisitor.threat_level === "alert" && (
+                  {(selectedVisitor.threat_level === "alert" || selectedVisitor.threat_level === "critical") && (
                     <span className="adm-threat-badge">🚨 THREAT DETECTED</span>
                   )}
                 </h3>
