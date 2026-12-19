@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, LogIn, ShieldAlert, Eye, EyeOff } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
 import { startSession, isSessionActive } from "./auth";
 import { getAdapter } from "../data/store";
+import { getSupabaseClient } from "../lib/supabaseSingleton";
 import { recordSecurityAlert, recordVisitorLogin } from "../lib/telemetry";
-
-const supaUrl = import.meta.env.VITE_SUPABASE_URL || "https://sqbrczfojykfhfugbisr.supabase.co";
-const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
 
 /**
  * Admin Gate Authentication Component.
@@ -30,7 +27,7 @@ export default function Gate({ onUnlock }) {
     if (!isSessionActive()) return;
 
     let alive = true;
-    const directClient = createClient(supaUrl, supaKey);
+    const directClient = getSupabaseClient();
     directClient.auth.getSession().then(({ data }) => {
       const em = data?.session?.user?.email?.toLowerCase();
       if (alive && em) {
@@ -60,7 +57,7 @@ export default function Gate({ onUnlock }) {
 
     const cleanEmail = email.trim().toLowerCase();
     try {
-      const directClient = createClient(supaUrl, supaKey);
+      const directClient = getSupabaseClient();
       const { data, error: authErr } = await directClient.auth.signInWithPassword({
         email: cleanEmail,
         password,

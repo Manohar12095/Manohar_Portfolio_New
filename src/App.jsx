@@ -5,6 +5,7 @@ import Footer from "./components/Footer";
 import AdminBar from "./components/AdminBar";
 import WelcomeGate from "./components/WelcomeGate";
 import EditPortfolioTrigger from "./components/EditPortfolioTrigger";
+import ErrorBoundary from "./components/ErrorBoundary";
 import SEOHead from "./components/SEOHead";
 import Home from "./pages/Home";
 import { prefersReducedMotion } from "./hooks/useMotion";
@@ -44,42 +45,38 @@ function ScrollManager() {
 function PublicSite() {
   const [visitorName, setVisitorName] = useState(() => getStoredVisitorName());
 
-  // Strict Login Gate: Do not mount any site pages, navigation, or interactive routes until visitor enters their name!
-  if (!visitorName) {
-    return (
-      <>
-        <Suspense fallback={null}>
-          <SceneBackground />
-        </Suspense>
-        <WelcomeGate onEnter={(name) => setVisitorName(name)} />
-      </>
-    );
-  }
-
   return (
     <>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
       <Suspense fallback={null}>
         <SceneBackground />
       </Suspense>
-      <Nav />
-      <ScrollManager />
-      <div id="main" className="page">
-        <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/journey/:slug" element={<JourneyDetail />} />
-            <Route path="/certificates" element={<Certificates />} />
-            <Route path="/personal" element={<PersonalSpace />} />
-            <Route path="*" element={<Home />} />
-          </Routes>
-        </Suspense>
-      </div>
-      <Footer />
-      <AdminBar />
-      <EditPortfolioTrigger />
+      {!visitorName ? (
+        <WelcomeGate onEnter={(name) => setVisitorName(name)} />
+      ) : (
+        <>
+          <a className="skip" href="#main">
+            Skip to content
+          </a>
+          <Nav />
+          <ScrollManager />
+          <div id="main" className="page">
+            <ErrorBoundary title="Could not display this page">
+              <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/journey/:slug" element={<JourneyDetail />} />
+                  <Route path="/certificates" element={<Certificates />} />
+                  <Route path="/personal" element={<PersonalSpace />} />
+                  <Route path="*" element={<Home />} />
+                </Routes>
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+          <Footer />
+          <AdminBar />
+          <EditPortfolioTrigger />
+        </>
+      )}
     </>
   );
 }
@@ -127,9 +124,11 @@ export default function App() {
     return (
       <>
         <SEOHead />
-        <Suspense fallback={<div className="adm-loading">Loading admin…</div>}>
-          <AdminApp />
-        </Suspense>
+        <ErrorBoundary title="Admin Panel encountered an error">
+          <Suspense fallback={<div className="adm-loading">Loading admin…</div>}>
+            <AdminApp />
+          </Suspense>
+        </ErrorBoundary>
       </>
     );
   }

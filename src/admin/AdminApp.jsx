@@ -10,6 +10,7 @@ import { endSession, isSessionActive, touchSession } from "./auth";
 import { ObjectsField, SchemaForm } from "./fields";
 import { TABS } from "./schemas";
 import Gate from "./Gate";
+import ErrorBoundary from "../components/ErrorBoundary";
 import SectionsEditor from "./SectionsEditor";
 import ThemesTab from "./ThemeEditor";
 import DataTools from "./DataTools";
@@ -345,7 +346,9 @@ function Shell({ onLock }) {
             <p>{tab.blurb}</p>
           </div>
           <div key={`${tab.id}-${epoch}`} className="adm-tab">
-            {body}
+            <ErrorBoundary key={tab.id} title={`Could not render "${tab.label}" tab`}>
+              {body}
+            </ErrorBoundary>
           </div>
         </main>
       </div>

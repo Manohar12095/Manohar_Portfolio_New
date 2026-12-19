@@ -291,7 +291,12 @@ export default function MonitoringTab() {
     const hasLiveSchema = typeof document !== "undefined" && Boolean(document.getElementById("seo-live-schema") || document.getElementById("seo-base-schema"));
     const hasViewportFit = typeof document !== "undefined" && (document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "").includes("viewport-fit=cover");
     const keywordsMeta = typeof document !== "undefined" ? (document.querySelector('meta[name="keywords"]')?.getAttribute("content") || "") : "";
-    const startupCount = (content?.journey || []).find((j) => j.slug === "startup")?.businesses?.length || 0;
+    const journeyItems = Array.isArray(content?.journey?.items)
+      ? content.journey.items
+      : Array.isArray(content?.journey)
+      ? content.journey
+      : [];
+    const startupCount = journeyItems.find((j) => j?.slug === "startup")?.businesses?.length || 0;
 
     return [
       {

@@ -880,6 +880,20 @@ button:disabled {
   }
 }
 
+@media (max-width: 1260px) and (min-width: 981px) {
+  .float-tag-1 {
+    left: -2%;
+  }
+
+  .float-tag-2 {
+    right: -2%;
+  }
+
+  .float-tag-3 {
+    left: -2%;
+  }
+}
+
 @media (max-width: 980px) {
   .hero {
     grid-template-columns: 1fr;
@@ -2133,6 +2147,20 @@ button:disabled {
   font-size: 0.97rem;
 }
 
+@media (max-width: 1260px) and (min-width: 981px) {
+  .float-tag-1 {
+    left: -2%;
+  }
+
+  .float-tag-2 {
+    right: -2%;
+  }
+
+  .float-tag-3 {
+    left: -2%;
+  }
+}
+
 @media (max-width: 980px) {
   .detail-grid {
     grid-template-columns: 1fr;
@@ -2566,8 +2594,9 @@ button:disabled {
    ========================================================================== */
 .edit-portfolio-fab {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  bottom: 22px;
+  left: 22px;
+  right: auto;
   z-index: 50;
   display: inline-flex;
   align-items: center;
@@ -2640,8 +2669,9 @@ button:disabled {
   }
 
   .edit-portfolio-fab {
-    bottom: 18px;
-    right: 18px;
+    bottom: 16px;
+    left: 16px;
+    right: auto;
     padding: 8px 14px;
     font-size: 0.82rem;
   }
@@ -5745,8 +5775,9 @@ button:disabled {
 }
 
 .edit-portfolio-fab {
-  right: max(24px, env(safe-area-inset-right));
-  bottom: max(24px, env(safe-area-inset-bottom));
+  left: max(22px, env(safe-area-inset-left));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  right: auto;
 }
 
 @media (hover: none) {

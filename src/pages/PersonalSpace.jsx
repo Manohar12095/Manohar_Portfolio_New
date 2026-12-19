@@ -7,17 +7,14 @@ import {
   Search, Music, Edit3, X, Check, Save, File, RefreshCw, SlidersHorizontal,
   Download, FileCheck, Copy, Upload, Loader2, LogIn, LogOut
 } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
 import { getAdapter } from "../data/store";
+import { getSupabaseClient } from "../lib/supabaseSingleton";
 import { startSession, endSession } from "../admin/auth";
 import { toImageUrl, safeUrl } from "../lib/url";
 import { recordSecurityAlert, recordVisitorLogin } from "../lib/telemetry";
 import SmartImage from "../components/SmartImage";
 import VideoSurface from "../components/VideoSurface";
 import { uploadToCloudStorage } from "../lib/cloudStorage";
-
-const supaUrl = import.meta.env.VITE_SUPABASE_URL || "https://sqbrczfojykfhfugbisr.supabase.co";
-const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
 
 function extractDriveId(url) {
   if (!url) return null;
@@ -79,7 +76,7 @@ export default function PersonalSpace() {
   useEffect(() => {
     let alive = true;
     async function checkAuth() {
-      const client = supabase || createClient(supaUrl, supaKey);
+      const client = supabase || getSupabaseClient();
       try {
         const { data } = await client.auth.getSession();
         const sessionUser = data?.session?.user;
@@ -131,7 +128,7 @@ export default function PersonalSpace() {
       setLoading(false);
       return;
     }
-    const client = supabase || createClient(supaUrl, supaKey);
+    const client = supabase || getSupabaseClient();
     try {
       const [itemsRes, certsRes] = await Promise.all([
         client.from("personal_items").select("*").order("sort_order", { ascending: true }),
@@ -162,7 +159,7 @@ export default function PersonalSpace() {
     setLoginBusy(true);
 
     const cleanEmail = loginEmail.trim().toLowerCase();
-    const client = supabase || createClient(supaUrl, supaKey);
+    const client = supabase || getSupabaseClient();
     try {
       const { data, error } = await client.auth.signInWithPassword({
         email: cleanEmail,
@@ -571,7 +568,10 @@ export default function PersonalSpace() {
           <div style={{ flex: "1 1 260px", position: "relative", display: "flex", alignItems: "center" }}>
             <Search size={17} style={{ position: "absolute", left: "12px", color: "var(--ink-soft)" }} />
             <input
+              id="personal-search"
+              name="personal-search"
               type="text"
+              aria-label="Search personal items"
               placeholder="Search files, notes, documents, audios by title or text..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -601,6 +601,9 @@ export default function PersonalSpace() {
             <SlidersHorizontal size={16} color="var(--ink-soft)" />
             <span style={{ fontSize: "13px", color: "var(--ink-soft)", fontWeight: 600 }}>Sort by:</span>
             <select
+              id="personal-sort"
+              name="personal-sort"
+              aria-label="Sort personal items"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               style={{

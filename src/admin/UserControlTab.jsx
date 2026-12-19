@@ -85,7 +85,12 @@ export default function UserControlTab({ currentUserEmail, currentUserRole }) {
       const supaUrl = import.meta.env.VITE_SUPABASE_URL || "https://sqbrczfojykfhfugbisr.supabase.co";
       const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
       const tempAuthClient = createClient(supaUrl, supaKey, {
-        auth: { persistSession: false, autoRefreshToken: false }
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storageKey: "portfolio-admin-signup-helper",
+        },
       });
 
       // 1. Register user with standard Supabase Auth

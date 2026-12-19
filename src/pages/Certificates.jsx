@@ -210,17 +210,20 @@ export default function Certificates() {
     return p.length > 1 || Boolean(c.is_multipage) || /marksheet|semester|sem|curriculum|transcript|page/i.test(c.title || "");
   };
 
+  // Shared matcher so pill counts always match filteredCerts results
+  const matchesCertificateCategory = (c, category) => {
+    if (!category || category === "All") return true;
+    const catLow = category.toLowerCase();
+    const hasTag = Array.isArray(c.tags) && c.tags.some((t) => String(t).toLowerCase().includes(catLow));
+    const inCat = (c.category || "").toLowerCase().includes(catLow);
+    const inTitle = (c.title || "").toLowerCase().includes(catLow);
+    return inCat || hasTag || inTitle;
+  };
+
   // Filter and sort certificates
   const filteredCerts = useMemo(() => {
     let list = certificates.filter((c) => {
-      let matchesCategory = selectedCategory === "All";
-      if (!matchesCategory) {
-        const catLow = selectedCategory.toLowerCase();
-        const hasTag = Array.isArray(c.tags) && c.tags.some((t) => t.toLowerCase().includes(catLow));
-        const inCat = (c.category || "").toLowerCase().includes(catLow);
-        const inTitle = (c.title || "").toLowerCase().includes(catLow);
-        matchesCategory = inCat || hasTag || inTitle;
-      }
+      const matchesCategory = matchesCertificateCategory(c, selectedCategory);
 
       const q = search.trim().toLowerCase();
       const matchesSearch =
@@ -285,8 +288,11 @@ export default function Certificates() {
           <div className="certs-search-box">
             <Search size={18} className="certs-search-icon" />
             <input
+              id="certs-search"
+              name="certs-search"
               type="text"
               placeholder="Search certificates by title, keyword, or tag..."
+              aria-label="Search certificates"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="certs-search-input"
@@ -301,6 +307,8 @@ export default function Certificates() {
           <div className="certs-toolbar-actions">
             <div className="certs-sort-select-wrapper">
               <select
+                id="certs-sort"
+                name="certs-sort"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 className="certs-sort-select"
@@ -341,7 +349,10 @@ export default function Certificates() {
         {/* Category Pills */}
         <div className="certs-categories" role="tablist">
           {categories.map((cat) => {
-            const count = cat === "All" ? certificates.length : certificates.filter((c) => c.category === cat).length;
+            const count =
+              cat === "All"
+                ? certificates.length
+                : certificates.filter((c) => matchesCertificateCategory(c, cat)).length;
             const active = selectedCategory === cat;
             return (
               <button

@@ -586,6 +586,9 @@ export default function SceneBackground() {
           dpr={isMobile ? [1, 1.35] : [1, 1.5]}
           camera={{ position: [0, 0, 10], fov: 40, near: 0.1, far: 60 }}
           gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+          onCreated={({ gl }) => {
+            gl.domElement.addEventListener("webglcontextlost", (e) => e.preventDefault(), false);
+          }}
         >
           <Scene reduced={reduced} theme={theme} mobile={isMobile} />
         </Canvas>
