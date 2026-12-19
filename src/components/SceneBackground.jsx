@@ -281,13 +281,13 @@ function Particles({ reduced, color, palette, dark, density, mobile }) {
       orbRef.current.rotation.y -= clampedDt * 0.035;
       orbRef.current.rotation.z = Math.cos(t * 0.14) * 0.05;
       orbRef.current.position.y = Math.cos(t * 0.32) * 0.4;
-      orbRef.current.position.x = input.mx * -0.25;
+      orbRef.current.position.x += (input.mx * -0.08 - orbRef.current.position.x) * Math.min(1, clampedDt * 1.5);
     }
     if (vortexRef.current) {
       vortexRef.current.rotation.y += clampedDt * 0.11;
       vortexRef.current.rotation.z += clampedDt * 0.04;
-      vortexRef.current.position.x += (input.mx * 0.55 - vortexRef.current.position.x) * Math.min(1, clampedDt * 2.5);
-      vortexRef.current.position.y += (input.my * 0.4 - vortexRef.current.position.y) * Math.min(1, clampedDt * 2.5);
+      vortexRef.current.position.x += (input.mx * 0.16 - vortexRef.current.position.x) * Math.min(1, clampedDt * 1.4);
+      vortexRef.current.position.y += (input.my * 0.1 - vortexRef.current.position.y) * Math.min(1, clampedDt * 1.4);
     }
   });
 
@@ -338,15 +338,18 @@ function Particles({ reduced, color, palette, dark, density, mobile }) {
   );
 }
 
-/** Moves the camera smoothly with scroll + mouse. */
+/** Moves the camera smoothly with scroll + gentle mouse parallax (damped to prevent shake). */
 function Rig({ reduced }) {
+  const lookOffsetY = useRef(0);
   useFrame((state, dt) => {
     const clampedDt = Math.min(dt, 0.05);
     const cam = state.camera;
     const k = Math.min(1, clampedDt * (reduced ? 20 : 3.5));
+    const mouseK = Math.min(1, clampedDt * 1.8);
     cam.position.y += (-input.p * CONFIG.travel - cam.position.y) * k;
-    cam.position.x += ((reduced ? 0 : input.mx * 0.75) - cam.position.x) * Math.min(1, clampedDt * 2.5);
-    cam.lookAt(cam.position.x * 0.3, cam.position.y + (reduced ? 0 : input.my * 0.3), 0);
+    cam.position.x += ((reduced ? 0 : input.mx * 0.22) - cam.position.x) * mouseK;
+    lookOffsetY.current += ((reduced ? 0 : input.my * 0.08) - lookOffsetY.current) * mouseK;
+    cam.lookAt(cam.position.x * 0.25, cam.position.y + lookOffsetY.current, 0);
   });
   return null;
 }
