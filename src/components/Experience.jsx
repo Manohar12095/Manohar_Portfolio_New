@@ -10,21 +10,29 @@ export default function Experience() {
   } = useContent();
   const ref = useRef(null);
 
-  // The blue line fills as you scroll down the timeline.
+  // The blue line fills as you scroll down the timeline (rAF-throttled for 60 FPS).
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let rafId = null;
     const update = () => {
+      rafId = null;
       const r = el.getBoundingClientRect();
+      if (r.height <= 0) return;
       const p = (window.innerHeight * 0.62 - r.top) / r.height;
       el.style.setProperty("--progress", `${Math.min(1, Math.max(0, p)) * 100}%`);
     };
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(update);
+    };
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, []);
 

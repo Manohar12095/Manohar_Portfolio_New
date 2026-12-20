@@ -66,6 +66,12 @@ export default function SEOHead() {
         pageDesc = card.intro || card.summary || pageDesc;
         ogType = "article";
       }
+    } else if (pathname === "/dailylog") {
+      pageTitle = `Daily Logs & Calendar — ${personName}`;
+      pageDesc = `Daily development logs, achievements, media, and In-Net Calendar schedule for ${personName}.`;
+    } else if (pathname === "/privacy") {
+      pageTitle = `Privacy Policy — ${personName}`;
+      pageDesc = `Privacy policy for ${personName}'s portfolio website, telemetry, contact messages, and daily logs.`;
     } else if (pathname === "/certificates") {
       pageTitle = `Verified Certificates & Credentials — ${personName}`;
       pageDesc = `Browse verified academic, technical, hackathon, AI, and leadership certificates earned by ${personName}.`;
@@ -75,6 +81,11 @@ export default function SEOHead() {
     } else if (pathname.startsWith("/admin")) {
       pageTitle = `Admin Sign In · ${personName}`;
     }
+
+    const defaultLogoUrl = "https://lh3.googleusercontent.com/d/1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2";
+    const resolvedIconUrl = toImageUrl(site.logo) || defaultLogoUrl;
+    upsertLink("icon", resolvedIconUrl);
+    upsertLink("apple-touch-icon", resolvedIconUrl);
 
     const canonicalUrl = `${baseUrl}${canonicalPath === "/" ? "/" : canonicalPath}`;
     const ogImg = toImageUrl(site.logo || hero.photo) || `${baseUrl}/og-image.svg`;

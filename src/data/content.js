@@ -1295,6 +1295,14 @@ export const contact = {
   formEndpoint: "https://formsubmit.co/ajax/manoharorignal@gmail.com",
 };
 
+/* ------------------------------ DAILY LOGS ------------------------------- */
+export const dailyLogs = {
+  heading: "Daily Logs",
+  intro: "Daily updates, works, achievements, documents, media and In-Net Calendar schedule.",
+  items: [],
+  calendarEvents: [],
+};
+
 /* ------------------------- SECTION ORDER & VISIBILITY --------------------- */
 /* Reorder / hide sections in Admin → Sections. "home" always stays first.   */
 export const sections = [
@@ -1305,6 +1313,7 @@ export const sections = [
   { id: "projects", label: "Projects", visible: true },
   { id: "skills", label: "Skills", visible: true },
   { id: "achievements", label: "Achievements", visible: true },
+  { id: "dailylogs", label: "Daily Logs", visible: true },
   { id: "contact", label: "Contact", visible: true },
 ];
 
@@ -1313,6 +1322,8 @@ export const settings = {
   seoTitle: "S. Manohar — Full-Stack & Mobile Developer",
   seoDescription:
     "S. Manohar is a computer science engineering student from Madurai who builds full-stack web apps, Flutter and Kotlin mobile apps, and AI-powered tools.",
+  siteClosed: false,
+  closedMessage: "The website is under working",
 };
 
 /** Everything above in one object. This is the shape that gets saved. */
@@ -1327,6 +1338,7 @@ export const defaultContent = {
   skillGroups,
   skills,
   achievements,
+  dailyLogs,
   contact,
   sections,
   settings,

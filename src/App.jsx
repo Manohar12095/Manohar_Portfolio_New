@@ -4,6 +4,7 @@ import Nav from "./components/Nav";
 import Footer from "./components/Footer";
 import AdminBar from "./components/AdminBar";
 import WelcomeGate from "./components/WelcomeGate";
+import SiteClosedScreen from "./components/SiteClosedScreen";
 import EditPortfolioTrigger from "./components/EditPortfolioTrigger";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SEOHead from "./components/SEOHead";
@@ -19,6 +20,8 @@ const SceneBackground = lazy(() => import("./components/SceneBackground"));
 const JourneyDetail = lazy(() => import("./pages/JourneyDetail"));
 const Certificates = lazy(() => import("./pages/Certificates"));
 const PersonalSpace = lazy(() => import("./pages/PersonalSpace"));
+const DailyLog = lazy(() => import("./pages/DailyLog"));
+const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const AdminApp = lazy(() => import("./admin/AdminApp"));
 
 /** Scrolls to the #section in the URL, or to the top on a new page, and logs SPA route visits. */
@@ -42,48 +45,10 @@ function ScrollManager() {
   return null;
 }
 
-function PublicSite() {
-  const [visitorName, setVisitorName] = useState(() => getStoredVisitorName());
-
-  return (
-    <>
-      <Suspense fallback={null}>
-        <SceneBackground />
-      </Suspense>
-      {!visitorName ? (
-        <WelcomeGate onEnter={(name) => setVisitorName(name)} />
-      ) : (
-        <>
-          <a className="skip" href="#main">
-            Skip to content
-          </a>
-          <Nav />
-          <ScrollManager />
-          <div id="main" className="page">
-            <ErrorBoundary title="Could not display this page">
-              <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
-                <Routes>
-                  <Route path="/" element={<Home />} />
-                  <Route path="/journey/:slug" element={<JourneyDetail />} />
-                  <Route path="/certificates" element={<Certificates />} />
-                  <Route path="/personal" element={<PersonalSpace />} />
-                  <Route path="*" element={<Home />} />
-                </Routes>
-              </Suspense>
-            </ErrorBoundary>
-          </div>
-          <Footer />
-          <AdminBar />
-          <EditPortfolioTrigger />
-        </>
-      )}
-    </>
-  );
-}
-
 export default function App() {
   const { pathname } = useLocation();
-  const { ready } = useContent();
+  const { ready, content } = useContent();
+  const [visitorName, setVisitorName] = useState(() => getStoredVisitorName());
   const [blockStatus, setBlockStatus] = useState({ isBlocked: false, blockData: null });
 
   const recheckBlock = async () => {
@@ -107,10 +72,10 @@ export default function App() {
     };
   }, []);
 
-  // with a database the saved content arrives a moment after load; browser storage is ready at once
+  // Step 1: Wait for content store initialization
   if (!ready) return <div className="boot" aria-busy="true" aria-label="Loading" />;
 
-  // Enforce access block globally across entire website if active
+  // Step 2: Enforce access block globally across entire website if active
   if (blockStatus.isBlocked) {
     return (
       <BlockedScreen
@@ -120,6 +85,7 @@ export default function App() {
     );
   }
 
+  // Step 3: Admin routes are always accessible even when siteClosed is true
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return (
       <>
@@ -132,10 +98,80 @@ export default function App() {
       </>
     );
   }
+
+  // Step 4: Temporary close mode replaces WelcomeGate, /privacy, and all public routes
+  if (content?.settings?.siteClosed === true) {
+    return (
+      <>
+        <SEOHead />
+        <Suspense fallback={null}>
+          <SceneBackground paused={false} />
+        </Suspense>
+        <SiteClosedScreen />
+      </>
+    );
+  }
+
+  // Step 5: Privacy Policy route reachable even before visitorName is entered
+  if (pathname === "/privacy") {
+    return (
+      <>
+        <SEOHead />
+        <Suspense fallback={null}>
+          <SceneBackground paused={false} />
+        </Suspense>
+        <ErrorBoundary title="Could not display Privacy Policy">
+          <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
+            <PrivacyPolicy />
+          </Suspense>
+        </ErrorBoundary>
+      </>
+    );
+  }
+
+  // Step 6: Visitor name collection entry screen (3D scene paused behind solid overlay)
+  if (!visitorName) {
+    return (
+      <>
+        <SEOHead />
+        <Suspense fallback={null}>
+          <SceneBackground paused={true} />
+        </Suspense>
+        <WelcomeGate onEnter={(name) => setVisitorName(name)} />
+      </>
+    );
+  }
+
+  // Step 7: Authenticated visitor public portfolio
   return (
     <>
       <SEOHead />
-      <PublicSite />
+      <Suspense fallback={null}>
+        <SceneBackground paused={false} />
+      </Suspense>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <Nav />
+      <ScrollManager />
+      <div id="main" className="page">
+        <ErrorBoundary title="Could not display this page">
+          <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/dailylog" element={<DailyLog />} />
+              <Route path="/journey/:slug" element={<JourneyDetail />} />
+              <Route path="/certificates" element={<Certificates />} />
+              <Route path="/personal" element={<PersonalSpace />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="*" element={<Home />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
+      </div>
+      <Footer />
+      <AdminBar />
+      <EditPortfolioTrigger />
     </>
   );
 }

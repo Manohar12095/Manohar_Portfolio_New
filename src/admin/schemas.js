@@ -422,6 +422,13 @@ export const TABS = [
     ],
   },
   {
+    id: "dailylogs",
+    label: "Daily Logs",
+    icon: "calendar",
+    blurb: "Publish daily work logs, achievements, media, and sync with In-Net Calendar.",
+    custom: "dailylogs",
+  },
+  {
     id: "contact",
     label: "Contact",
     icon: "mail",
