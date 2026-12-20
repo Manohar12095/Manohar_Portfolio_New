@@ -56,22 +56,22 @@ function rng(seed) {
 const KINDS = ["ico", "oct", "torus", "knot", "box", "sphere", "dodeca"];
 const GHOST_KINDS = ["ico", "oct", "box", "dodeca"];
 
-function Geometry({ kind }) {
+function Geometry({ kind, mobile }) {
   switch (kind) {
     case "ico":
       return <icosahedronGeometry args={[1, 0]} />;
     case "oct":
       return <octahedronGeometry args={[1, 0]} />;
     case "torus":
-      return <torusGeometry args={[1, 0.34, 18, 48]} />;
+      return <torusGeometry args={mobile ? [1, 0.34, 12, 32] : [1, 0.34, 18, 48]} />;
     case "knot":
-      return <torusKnotGeometry args={[0.75, 0.24, 96, 14]} />;
+      return <torusKnotGeometry args={mobile ? [0.75, 0.24, 56, 10] : [0.75, 0.24, 96, 14]} />;
     case "box":
       return <boxGeometry args={[1.3, 1.3, 1.3]} />;
     case "dodeca":
       return <dodecahedronGeometry args={[1, 0]} />;
     default:
-      return <sphereGeometry args={[0.85, 32, 32]} />;
+      return <sphereGeometry args={mobile ? [0.85, 18, 18] : [0.85, 32, 32]} />;
   }
 }
 
@@ -103,7 +103,7 @@ function createGlowSprite() {
   return tex;
 }
 
-function Shape({ s, reduced }) {
+function Shape({ s, reduced, mobile }) {
   const ref = useRef();
   useFrame((state, dt) => {
     if (reduced || !ref.current) return;
@@ -115,9 +115,19 @@ function Shape({ s, reduced }) {
   });
   return (
     <mesh ref={ref} position={s.pos} scale={s.scale} rotation={s.rotation}>
-      <Geometry kind={s.kind} />
+      <Geometry kind={s.kind} mobile={mobile} />
       {s.wire ? (
         <meshBasicMaterial color={s.color} wireframe transparent opacity={s.ghost ? s.opacity : 0.28} />
+      ) : mobile ? (
+        <meshStandardMaterial
+          color={s.color}
+          emissive={s.color}
+          emissiveIntensity={0.34}
+          roughness={0.22}
+          metalness={0.04}
+          transparent
+          opacity={0.82}
+        />
       ) : (
         <meshPhysicalMaterial
           color={s.color}
@@ -189,7 +199,7 @@ function ShapeField({ reduced, palette, density, accent }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mobile, Math.round(halfW * 10), paletteKey, density, accent]);
 
-  return shapes.map((s, i) => <Shape key={i} s={s} reduced={reduced} />);
+  return shapes.map((s, i) => <Shape key={i} s={s} reduced={reduced} mobile={mobile} />);
 }
 
 /** Multi-layer animated 3D particle system: deep stardust + colorful energy orbs + interactive hero vortex. */
@@ -355,7 +365,7 @@ function Rig({ reduced }) {
 }
 
 /** Rings + satellites locked onto cached hero photo coordinates (zero reflow in useFrame). */
-function HeroHalo({ reduced, colors, palette }) {
+function HeroHalo({ reduced, colors, palette, mobile }) {
   const group = useRef();
   const spin = useRef();
   const r1 = useRef();
@@ -411,25 +421,32 @@ function HeroHalo({ reduced, colors, palette }) {
     }
   });
 
+  const ringSegs = mobile ? 80 : 160;
+  const ringRadSegs = mobile ? 6 : 8;
+
   return (
     <group ref={group} visible={false}>
       <mesh ref={r1} rotation={[1.15, 0.3, 0]}>
-        <torusGeometry args={[1, 0.006, 8, 160]} />
+        <torusGeometry args={[1, 0.006, ringRadSegs, ringSegs]} />
         <meshBasicMaterial color={colors.accent} transparent opacity={0.72} />
       </mesh>
       <mesh ref={r2} rotation={[1.0, -0.5, 0.6]} scale={1.16}>
-        <torusGeometry args={[1, 0.005, 8, 160]} />
+        <torusGeometry args={[1, 0.005, ringRadSegs, ringSegs]} />
         <meshBasicMaterial color={colors.accent2} transparent opacity={0.62} />
       </mesh>
       <mesh ref={r3} rotation={[0.4, 0.9, 0]} scale={0.88}>
-        <torusGeometry args={[1, 0.004, 8, 160]} />
+        <torusGeometry args={[1, 0.004, ringRadSegs, ringSegs]} />
         <meshBasicMaterial color={palette[1]} transparent opacity={0.58} />
       </mesh>
       <group ref={spin} rotation={[1.15, 0.3, 0]}>
         {sats.map((s, i) => (
           <mesh key={i} position={[Math.cos(s.a) * s.r, Math.sin(s.a) * s.r, 0]} scale={s.size}>
-            <sphereGeometry args={[1, 24, 24]} />
-            <meshPhysicalMaterial color={s.color} emissive={s.color} emissiveIntensity={0.35} roughness={0.15} clearcoat={1} />
+            <sphereGeometry args={[1, mobile ? 14 : 24, mobile ? 14 : 24]} />
+            {mobile ? (
+              <meshStandardMaterial color={s.color} emissive={s.color} emissiveIntensity={0.35} roughness={0.2} />
+            ) : (
+              <meshPhysicalMaterial color={s.color} emissive={s.color} emissiveIntensity={0.35} roughness={0.15} clearcoat={1} />
+            )}
           </mesh>
         ))}
       </group>
@@ -455,7 +472,7 @@ function Scene({ reduced, theme, mobile }) {
         density={density}
         mobile={mobile}
       />
-      <HeroHalo reduced={reduced} colors={theme.colors} palette={palette} />
+      <HeroHalo reduced={reduced} colors={theme.colors} palette={palette} mobile={mobile} />
     </>
   );
 }
@@ -479,7 +496,7 @@ function webglAvailable() {
   }
 }
 
-export default function SceneBackground() {
+export default function SceneBackground({ paused = false }) {
   const { themes } = useContent();
   const theme = themes.active;
   const reduced = useRef(prefersReducedMotion()).current;
@@ -495,6 +512,7 @@ export default function SceneBackground() {
     let maxScroll = 1;
     let observedHeroEl = null;
     let ro = null;
+    let rafMeasureId = null;
 
     const measureLayout = () => {
       input.vw = window.innerWidth || 1280;
@@ -522,7 +540,15 @@ export default function SceneBackground() {
       }
     };
 
-    ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureLayout) : null;
+    const scheduleMeasure = () => {
+      if (rafMeasureId !== null) return;
+      rafMeasureId = window.requestAnimationFrame(() => {
+        rafMeasureId = null;
+        measureLayout();
+      });
+    };
+
+    ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleMeasure) : null;
 
     const onScroll = () => {
       input.scrollY = window.scrollY;
@@ -542,48 +568,46 @@ export default function SceneBackground() {
     measureLayout();
     if (ro) ro.observe(document.documentElement);
 
-    // Watch DOM changes so WelcomeGate -> Home mount & route switches immediately lock HeroHalo onto #hero-photo
+    // Watch DOM changes via rAF-throttled measurement so WelcomeGate -> Home & route switches lock HeroHalo onto #hero-photo without layout thrashing
     const rootNode = document.getElementById("root") || document.body;
     const mo =
       typeof MutationObserver !== "undefined" && rootNode
-        ? new MutationObserver(() => {
-            const currentEl = document.getElementById("hero-photo");
-            if (Boolean(currentEl) !== input.heroFound || currentEl !== observedHeroEl) {
-              measureLayout();
-            }
-          })
+        ? new MutationObserver(scheduleMeasure)
         : null;
     if (mo) mo.observe(rootNode, { childList: true, subtree: true });
 
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", measureLayout, { passive: true });
-    window.addEventListener("load", measureLayout, { passive: true });
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
+    window.addEventListener("load", scheduleMeasure, { passive: true });
     window.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
 
-    const settleTimer1 = setTimeout(measureLayout, 250);
-    const settleTimer2 = setTimeout(measureLayout, 950);
+    const settleTimer1 = setTimeout(scheduleMeasure, 250);
+    const settleTimer2 = setTimeout(scheduleMeasure, 950);
 
     return () => {
       clearTimeout(settleTimer1);
       clearTimeout(settleTimer2);
+      if (rafMeasureId !== null) window.cancelAnimationFrame(rafMeasureId);
       mo?.disconnect();
       ro?.disconnect();
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", measureLayout);
-      window.removeEventListener("load", measureLayout);
+      window.removeEventListener("resize", scheduleMeasure);
+      window.removeEventListener("load", scheduleMeasure);
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
   if (!ok || theme.scene.enabled === false) return null;
+  const activeLoop = !paused && tabVisible;
+
   return (
     <div className="scene" aria-hidden="true">
       <SceneBoundary>
         <Canvas
-          frameloop={tabVisible ? "always" : "never"}
-          dpr={isMobile ? [1, 1.35] : [1, 1.5]}
+          frameloop={activeLoop ? "always" : "never"}
+          dpr={isMobile ? [1, 1.25] : [1, 1.5]}
           camera={{ position: [0, 0, 10], fov: 40, near: 0.1, far: 60 }}
           gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
           onCreated={({ gl }) => {

@@ -1,10 +1,32 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useContent } from "../context/ContentContext";
 import { recordVisitorLogin, logVisitorAction } from "../lib/telemetry";
+import { toImageUrl } from "../lib/url";
+import PrivacyPolicyModal from "./PrivacyPolicyModal";
+
+const DRIVE_PRIMARY_LOGO = "https://lh3.googleusercontent.com/d/1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2";
+const DRIVE_THUMB_FALLBACK = "https://drive.google.com/thumbnail?id=1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2&sz=w512";
+const LOCAL_FALLBACK_LOGO = "/logo.png";
 
 export default function WelcomeGate({ onEnter }) {
+  const { content } = useContent();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+
+  const logoCandidates = useMemo(() => {
+    const configured = toImageUrl(content?.site?.logo);
+    const list = [configured, DRIVE_PRIMARY_LOGO, DRIVE_THUMB_FALLBACK, LOCAL_FALLBACK_LOGO].filter(Boolean);
+    return Array.from(new Set(list));
+  }, [content?.site?.logo]);
+
+  const [avatarIdx, setAvatarIdx] = useState(0);
+  useEffect(() => {
+    setAvatarIdx(0);
+  }, [logoCandidates]);
+
+  const avatarSrc = avatarIdx < logoCandidates.length ? logoCandidates[avatarIdx] : "";
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -40,22 +62,22 @@ export default function WelcomeGate({ onEnter }) {
 
         {/* Manohar Profile Avatar */}
         <div className="welcome-gate-avatar-wrap">
-          <img
-            src="/images/profile.jpg"
-            alt="S. Manohar"
-            className="welcome-gate-avatar"
-            onError={(e) => {
-              // fallback if image not present yet
-              e.currentTarget.style.display = "none";
-              e.currentTarget.nextElementSibling.style.display = "grid";
-            }}
-          />
-          <div className="welcome-gate-avatar-fallback">SM</div>
+          {avatarSrc ? (
+            <img
+              src={avatarSrc}
+              alt="S. Manohar"
+              className="welcome-gate-avatar"
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarIdx((i) => i + 1)}
+            />
+          ) : (
+            <div className="welcome-gate-avatar-fallback is-visible">SM</div>
+          )}
         </div>
 
         {/* Title & Subtitle */}
         <h1 className="welcome-gate-title">Welcome</h1>
-        <p className="welcome-gate-sub">Enter your name to explore S. Manohar's portfolio</p>
+        <p className="welcome-gate-sub">Enter your name to explore S. Manohar&apos;s portfolio</p>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="welcome-gate-form" autoComplete="off">
@@ -89,8 +111,20 @@ export default function WelcomeGate({ onEnter }) {
             {submitting ? "ENTERING..." : "ENTER PORTFOLIO →"}
           </button>
         </form>
+
+        {/* Privacy Policy Link at end of entry screen */}
+        <div className="welcome-gate-footer">
+          <button
+            type="button"
+            className="welcome-gate-privacy-link"
+            onClick={() => setPrivacyOpen(true)}
+          >
+            Privacy Policy
+          </button>
+        </div>
       </div>
+
+      <PrivacyPolicyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }
-

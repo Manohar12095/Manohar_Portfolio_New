@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
-  Activity, Award, Briefcase, Cpu, Database, ExternalLink, FolderKanban, Image, LayoutList, Lock, Mail, Palette, Route, RotateCcw, Save, Settings, Shield, Sparkles, Trophy, User, Users,
+  Activity, Award, Briefcase, CalendarDays, Cpu, Database, ExternalLink, FolderKanban, Image, LayoutList, Lock, Mail, Palette, Power, Route, RotateCcw, Save, Settings, Shield, Sparkles, Trophy, User, Users,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext";
 import { getIn } from "../lib/shape";
@@ -20,11 +20,12 @@ import CertificatesTab from "./CertificatesTab";
 import PersonalSpaceTab from "./PersonalSpaceTab";
 import UsersTab from "./UsersTab";
 import UserControlTab from "./UserControlTab";
+import DailyLogsTab from "./DailyLogsTab";
 import "./admin.css";
 
 const ICONS = {
   settings: Settings, layout: LayoutList, sparkles: Sparkles, user: User, route: Route, briefcase: Briefcase, folder: FolderKanban,
-  cpu: Cpu, trophy: Trophy, mail: Mail, palette: Palette, database: Database, image: Image, activity: Activity,
+  cpu: Cpu, trophy: Trophy, calendar: CalendarDays, mail: Mail, palette: Palette, database: Database, image: Image, activity: Activity,
   award: Award, lock: Lock, users: Users, shield: Shield,
 };
 
@@ -56,13 +57,26 @@ function Status({ dirty, status }) {
 }
 
 function Shell({ onLock }) {
-  const { dirty, status, save, discard } = useContent();
-  const { hash } = useLocation();
+  const { content, dirty, status, save, discard, saveSettingsImmediate } = useContent();
+  const { hash: routerHash } = useLocation();
+  const [windowHash, setWindowHash] = useState(() => (typeof window !== "undefined" ? window.location.hash : ""));
   const [epoch, setEpoch] = useState(0); // bumping this re-creates the editors after Discard
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [userRole, setUserRole] = useState("viewer"); // Default least-privilege until Supabase session resolves
   const [userEmail, setUserEmail] = useState("");
   const [roleChecked, setRoleChecked] = useState(false);
+  const [savingCloseMode, setSavingCloseMode] = useState(false);
+  const [closeModeFeedback, setCloseModeFeedback] = useState({ type: "", text: "" });
+
+  useEffect(() => {
+    setWindowHash(routerHash || "");
+  }, [routerHash]);
+
+  useEffect(() => {
+    const onHashChange = () => setWindowHash(window.location.hash || "");
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   const adapter = getAdapter();
   const supabase = adapter?.supabase;
@@ -156,7 +170,34 @@ function Shell({ onLock }) {
     });
   }, [isSuperUser]);
 
-  const tab = accessibleTabs.find((t) => `#${t.id}` === hash) || accessibleTabs[0] || TABS[0];
+  const activeHash = routerHash || windowHash;
+  const tab = accessibleTabs.find((t) => `#${t.id}` === activeHash) || accessibleTabs[0] || TABS[0];
+  const isViewer = userRole === "viewer";
+  const siteClosed = Boolean(content?.settings?.siteClosed);
+
+  const handleToggleCloseMode = useCallback(async () => {
+    if (isViewer || savingCloseMode) return;
+    const nextClosed = !siteClosed;
+    setSavingCloseMode(true);
+    setCloseModeFeedback({ type: "", text: "" });
+    try {
+      const ok = await saveSettingsImmediate({ siteClosed: nextClosed });
+      if (ok === false) {
+        setCloseModeFeedback({ type: "err", text: "Could not update website close mode." });
+      } else {
+        setCloseModeFeedback({
+          type: "ok",
+          text: nextClosed
+            ? "Temporary Website Close Mode enabled (Site Closed)."
+            : "Website restored to live public view (Site Live).",
+        });
+      }
+    } catch (err) {
+      setCloseModeFeedback({ type: "err", text: err?.message || "Failed to update close mode." });
+    } finally {
+      setSavingCloseMode(false);
+    }
+  }, [isViewer, savingCloseMode, siteClosed, saveSettingsImmediate]);
 
   // keep the page title and search engines out of the admin
   useEffect(() => {
@@ -223,6 +264,7 @@ function Shell({ onLock }) {
 
   let body;
   if (tab.custom === "sections") body = <SectionsEditor />;
+  else if (tab.custom === "dailylogs") body = <DailyLogsTab isViewer={isViewer} />;
   else if (tab.custom === "themes") body = <ThemesTab />;
   else if (tab.custom === "data") {
     body = isSuperUser ? (
@@ -258,9 +300,54 @@ function Shell({ onLock }) {
     );
   }
   else if (tab.custom === "userControl") body = <UserControlTab currentUserEmail={userEmail} currentUserRole={userRole} />;
-  else body = tab.blocks.map((b) => <Block key={b.title} block={b} />);
-
-  const isViewer = userRole === "viewer";
+  else body = (
+    <>
+      {tab.id === "general" && (
+        <section className={`adm-close-banner${siteClosed ? " is-closed" : ""}`} aria-label="Temporary Website Close Mode">
+          <div className="adm-close-banner-info">
+            <div className="adm-close-banner-head">
+              <strong>Temporary Website Close Mode</strong>
+              <span className={`adm-close-badge ${siteClosed ? "is-closed" : "is-live"}`}>
+                <i className="adm-close-dot" aria-hidden="true" />
+                {siteClosed ? "Site Closed" : "Site Live"}
+              </span>
+            </div>
+            <p className="adm-help" style={{ marginTop: 0 }}>
+              {siteClosed
+                ? "Public visitors see “The website is under working” with 3D animations and the 5-ball hidden admin access."
+                : "Public portfolio is live. Enable Close Mode immediately via AJAX without affecting unsaved draft fields."}
+            </p>
+            {closeModeFeedback.text && (
+              <p
+                className={closeModeFeedback.type === "err" ? "adm-err" : "adm-ok"}
+                style={{ marginTop: 4 }}
+                role="status"
+              >
+                {closeModeFeedback.text}
+              </p>
+            )}
+          </div>
+          <div className="adm-close-banner-actions">
+            <button
+              type="button"
+              className={`adm-btn adm-btn-sm ${siteClosed ? "adm-btn-primary" : "adm-btn-danger"}`}
+              disabled={isViewer || savingCloseMode}
+              aria-pressed={siteClosed}
+              onClick={handleToggleCloseMode}
+            >
+              <Power size={15} aria-hidden="true" />
+              {savingCloseMode
+                ? "Updating…"
+                : siteClosed
+                  ? "Reopen Website (Set Live)"
+                  : "Close Website Temporarily"}
+            </button>
+          </div>
+        </section>
+      )}
+      {tab.blocks.map((b) => <Block key={b.title} block={b} />)}
+    </>
+  );
 
   if (!roleChecked) {
     return <div className="adm-loading">Verifying permissions…</div>;
@@ -280,6 +367,22 @@ function Shell({ onLock }) {
           <Status dirty={dirty} status={status} />
         </div>
         <div className="adm-top-actions">
+          <button
+            type="button"
+            className={`adm-close-toggle ${siteClosed ? "is-closed" : "is-live"}`}
+            disabled={isViewer || savingCloseMode}
+            aria-pressed={siteClosed}
+            onClick={handleToggleCloseMode}
+            title={
+              isViewer
+                ? "Viewer mode - editing disabled"
+                : "Toggle Temporary Website Close Mode immediately via AJAX"
+            }
+          >
+            <span className="adm-close-dot" aria-hidden="true" />
+            <Power size={14} aria-hidden="true" />
+            <span>{savingCloseMode ? "Updating…" : siteClosed ? "Site Closed" : "Site Live"}</span>
+          </button>
           <Link to="/" className="adm-btn adm-btn-sm">
             <ExternalLink size={15} /> View site
           </Link>
