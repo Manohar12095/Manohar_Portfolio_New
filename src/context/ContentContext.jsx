@@ -276,13 +276,6 @@ export function ContentProvider({ children }) {
     applyTheme(activeTheme);
   }, [activeTheme]);
 
-  // browser tab title + description
-  const { seoTitle, seoDescription } = doc.content.settings;
-  useEffect(() => {
-    if (!window.location.pathname.startsWith("/admin") && seoTitle) document.title = seoTitle;
-    if (seoDescription) document.querySelector('meta[name="description"]')?.setAttribute("content", seoDescription);
-  }, [seoTitle, seoDescription]);
-
   /* ---------------------------- actions ---------------------------- */
   const updateAt = useCallback(
     (path, value) => setDoc((d) => ({ ...d, content: setIn(d.content, path, value) })),
