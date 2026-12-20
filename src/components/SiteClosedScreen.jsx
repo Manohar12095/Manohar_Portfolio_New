@@ -9,7 +9,7 @@ const REQUIRED_TAPS = 5;
 export default function SiteClosedScreen() {
   const navigate = useNavigate();
   const { content } = useContent();
-  const [ball4Taps, setBall4Taps] = useState(0);
+  const ball4TapsRef = useRef(0);
   const [activeBall, setActiveBall] = useState(null);
   const bounceTimerRef = useRef(null);
 
@@ -28,15 +28,15 @@ export default function SiteClosedScreen() {
     bounceTimerRef.current = setTimeout(() => setActiveBall(null), 320);
 
     if (ballIndex === TARGET_BALL_INDEX) {
-      const nextTaps = ball4Taps + 1;
+      const nextTaps = ball4TapsRef.current + 1;
       if (nextTaps >= REQUIRED_TAPS) {
-        setBall4Taps(0);
+        ball4TapsRef.current = 0;
         navigate("/admin");
       } else {
-        setBall4Taps(nextTaps);
+        ball4TapsRef.current = nextTaps;
       }
     } else {
-      setBall4Taps(0);
+      ball4TapsRef.current = 0;
     }
   };
 

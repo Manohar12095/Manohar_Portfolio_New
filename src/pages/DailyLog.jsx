@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext";
+import { getSupabaseClient } from "../lib/supabaseSingleton";
 import { loadDailyLogs, sortAndFilterDailyLogs } from "../lib/dailyLogsStore";
 import {
   IN_NET_CALENDAR_CONFIG,
@@ -31,6 +32,7 @@ import {
   deleteCalendarEvent,
   disconnectInNetCalendar,
   fetchCalendarEvents,
+  getCalendarAdminState,
   getCalendarConnectionState,
   syncCalendarEvents,
   updateCalendarEvent,
@@ -92,6 +94,7 @@ export default function DailyLog() {
     Array.isArray(content?.dailyLogs?.calendarEvents) ? content.dailyLogs.calendarEvents : []
   );
   const [connection, setConnection] = useState(() => getCalendarConnectionState());
+  const [canManageCalendar, setCanManageCalendar] = useState(false);
 
   const [selectedDate, setSelectedDate] = useState("");
   const [sortBy, setSortBy] = useState("date-desc");
@@ -128,6 +131,38 @@ export default function DailyLog() {
   useEffect(() => {
     setLogs(loadDailyLogs(content));
   }, [content]);
+
+  // Public visitors can view/sync the calendar; only signed-in admins may edit events.
+  useEffect(() => {
+    let alive = true;
+    const refreshAdminState = async () => {
+      const state = await getCalendarAdminState();
+      if (alive) setCanManageCalendar(Boolean(state?.canManage));
+    };
+    refreshAdminState();
+    let subscription = null;
+    try {
+      const client = getSupabaseClient();
+      const res = client?.auth?.onAuthStateChange?.(() => {
+        window.setTimeout(refreshAdminState, 0);
+      });
+      subscription = res?.data?.subscription || null;
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      alive = false;
+      try {
+        subscription?.unsubscribe?.();
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!canManageCalendar) setEventModal(null);
+  }, [canManageCalendar]);
 
   useEffect(() => {
     const onLogsUpdated = (e) => {
@@ -243,6 +278,7 @@ export default function DailyLog() {
   };
 
   const openCreateEvent = () => {
+    if (!canManageCalendar) return;
     setEventFormError("");
     setEventModal({
       mode: "create",
@@ -256,6 +292,7 @@ export default function DailyLog() {
   };
 
   const openEditEvent = (ev) => {
+    if (!canManageCalendar) return;
     setEventFormError("");
     setEventModal({
       mode: "edit",
@@ -271,7 +308,7 @@ export default function DailyLog() {
 
   const handleSaveEvent = async (e) => {
     e.preventDefault();
-    if (!eventModal || savingEvent) return;
+    if (!eventModal || savingEvent || !canManageCalendar) return;
     const title = eventModal.title.trim();
     if (!title) {
       setEventFormError("Please enter an event title.");
@@ -321,6 +358,7 @@ export default function DailyLog() {
   };
 
   const handleDeleteEvent = async (ev) => {
+    if (!canManageCalendar) return;
     try {
       const res = await deleteCalendarEvent(ev.id, contentCtx);
       if (Array.isArray(res?.events)) setEvents(res.events);
@@ -440,13 +478,23 @@ export default function DailyLog() {
                 {syncing ? "Syncing..." : "Sync Calendar"}
               </button>
               {connection?.connected ? (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={handleDisconnect}
-                >
-                  <Unlink size={14} /> Disconnect
-                </button>
+                connection?.serverConnected ? (
+                  <span
+                    className="btn btn-soft btn-sm"
+                    style={{ cursor: "default", opacity: 0.85 }}
+                    title="Live two-way sync is managed by the server API key configured for this deployment."
+                  >
+                    <CheckCircle2 size={14} /> Live API Sync
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={handleDisconnect}
+                  >
+                    <Unlink size={14} /> Disconnect
+                  </button>
+                )
               ) : (
                 <button
                   type="button"
@@ -583,16 +631,21 @@ export default function DailyLog() {
                     : `${agendaEvents.length} event${agendaEvents.length === 1 ? "" : "s"}`}
                 </p>
               </div>
-              <button type="button" className="btn btn-primary btn-sm" onClick={openCreateEvent}>
-                <Plus size={15} /> Create Event
-              </button>
+              {canManageCalendar ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={openCreateEvent}>
+                  <Plus size={15} /> Create Event
+                </button>
+              ) : (
+                <span className="dailylog-sync-tag is-synced">Synced View</span>
+              )}
             </div>
 
             {agendaEvents.length === 0 ? (
               <div className="dailylog-empty-agenda">
                 <p>
-                  No calendar events {selectedDate ? "on this date" : "for this month"} yet. Create
-                  an event to sync with In-Net Calendar.
+                  {canManageCalendar
+                    ? `No calendar events ${selectedDate ? "on this date" : "for this month"} yet. Create an event to sync with In-Net Calendar.`
+                    : `No calendar events ${selectedDate ? "on this date" : "for this month"} yet. Events synced from In-Net Calendar will appear here.`}
                 </p>
               </div>
             ) : (
@@ -620,23 +673,25 @@ export default function DailyLog() {
                       )}
                     </div>
                     {ev.description && <p className="dailylog-agenda-desc">{ev.description}</p>}
-                    <div className="dailylog-agenda-actions">
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => openEditEvent(ev)}
-                      >
-                        <Edit3 size={13} /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm dailylog-del-btn"
-                        onClick={() => handleDeleteEvent(ev)}
-                        aria-label={`Delete ${ev.title}`}
-                      >
-                        <Trash2 size={13} /> Delete
-                      </button>
-                    </div>
+                    {canManageCalendar && (
+                      <div className="dailylog-agenda-actions">
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => openEditEvent(ev)}
+                        >
+                          <Edit3 size={13} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm dailylog-del-btn"
+                          onClick={() => handleDeleteEvent(ev)}
+                          aria-label={`Delete ${ev.title}`}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -880,7 +935,7 @@ export default function DailyLog() {
       </div>
 
       {/* Create / Edit Calendar Event Modal */}
-      {eventModal && (
+      {eventModal && canManageCalendar && (
         <div
           className="privacy-modal-overlay"
           role="presentation"

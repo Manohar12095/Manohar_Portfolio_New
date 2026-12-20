@@ -997,14 +997,20 @@ export default function DailyLogsTab({ isViewer = false }) {
 
             {calConn.connected ? (
               <div className="adm-inline" style={{ marginTop: 0 }}>
-                <button
-                  type="button"
-                  className="adm-btn adm-btn-sm"
-                  disabled={isViewer}
-                  onClick={handleDisconnectCalendar}
-                >
-                  <Unplug size={14} /> Disconnect Session
-                </button>
+                {calConn.serverConnected ? (
+                  <small style={{ opacity: 0.75, fontSize: 12.5 }}>
+                    Live two-way sync is active through the server API key configured for this deployment.
+                  </small>
+                ) : (
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-sm"
+                    disabled={isViewer}
+                    onClick={handleDisconnectCalendar}
+                  >
+                    <Unplug size={14} /> Disconnect Session
+                  </button>
+                )}
               </div>
             ) : (
               <form className="adm-cal-form" onSubmit={handleConnectCalendar} noValidate>

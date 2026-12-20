@@ -5,11 +5,15 @@ import inNetCalendarHandler from "./api/in-net-calendar.js";
 function inNetCalendarDevPlugin(env) {
   const applyEnv = () => {
     const keys = [
+      "VITE_SUPABASE_URL",
+      "VITE_SUPABASE_ANON_KEY",
       "IN_NET_CALENDAR_URL",
       "IN_NET_CALENDAR_SUPABASE_URL",
       "IN_NET_CALENDAR_ANON_KEY",
       "IN_NET_CALENDAR_EMAIL",
       "IN_NET_CALENDAR_PASSWORD",
+      "IN_NET_CALENDAR_API_KEY",
+      "IN_NET_CALENDAR_TIMEZONE",
     ];
     for (const key of keys) {
       if (env[key] && !process.env[key]) {

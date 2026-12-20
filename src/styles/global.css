@@ -175,7 +175,8 @@ button:disabled {
 
 .page {
   position: relative;
-  z-index: 1;
+  /* Keep page-level modal overlays above the sibling footer (both were z-index: 1). */
+  z-index: 2;
 }
 
 .center {

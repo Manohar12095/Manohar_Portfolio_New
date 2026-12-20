@@ -741,7 +741,48 @@
 }
 .adm-tab {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+  min-width: 0;
+}
+.adm-tab > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.adm-personal-tab {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.adm-personal-tab .adm-roles-action-bar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.adm-personal-tab .adm-roles-action-bar > div {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.adm-personal-tab .adm-roles-search {
+  min-width: 140px;
+  flex: 1 1 180px;
+}
+.adm-personal-tab .adm-roles-search .adm-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.adm-personal-tab .adm-role-select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.adm-personal-tab .adm-personal-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm-personal-tab .adm-personal-card > div {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .adm-block {
   background: var(--a-panel);
@@ -2901,6 +2942,20 @@
   .adm-strings li .adm-row-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+  .adm-personal-tab .adm-roles-action-bar > div {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+  .adm-personal-tab .adm-roles-search,
+  .adm-personal-tab .adm-role-select {
+    width: 100% !important;
+    flex: 1 1 auto;
+  }
+  .adm-personal-tab .adm-personal-intro-actions .adm-btn {
+    flex: 1 1 100%;
+    justify-content: center;
   }
 }
 

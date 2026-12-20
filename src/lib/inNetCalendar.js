@@ -1,3 +1,5 @@
+import { getSupabaseClient } from "./supabaseSingleton";
+
 const EVENTS_STORAGE_KEY = "portfolio.calendar_events.v1";
 const AUTH_STORAGE_KEY = "portfolio.innet_calendar_auth.v1";
 export const CALENDAR_UPDATED_EVENT = "portfolio:calendar-updated";
@@ -61,6 +63,40 @@ function writeAuthMeta(next) {
   }
 }
 
+function updateAuthFromProxy(proxyRes, fallbackMeta = {}) {
+  const meta = { ...readAuthMeta(), ...fallbackMeta };
+  if (!proxyRes || typeof proxyRes !== "object") return meta;
+  const next = { ...meta };
+  if (proxyRes.authMode) {
+    next.authMode = proxyRes.authMode;
+  }
+  if (typeof proxyRes.connected === "boolean") {
+    next.connected = proxyRes.connected;
+    if (proxyRes.connected === false) {
+      next.serverConnected = false;
+      next.authMode = "";
+      if (proxyRes.requiresAuth) {
+        next.token = "";
+      }
+    } else if (proxyRes.authMode === "api-key") {
+      next.serverConnected = true;
+    } else if (proxyRes.authMode === "session") {
+      next.serverConnected = false;
+    }
+  }
+  if (proxyRes.connected && proxyRes.token) {
+    next.token = proxyRes.token;
+  }
+  if (proxyRes.accountEmail) {
+    next.email = proxyRes.accountEmail;
+  }
+  if (proxyRes.connected || proxyRes.syncedRemote) {
+    next.lastSyncedAt = new Date().toISOString();
+  }
+  writeAuthMeta(next);
+  return next;
+}
+
 function readEventsMirror() {
   if (typeof window === "undefined") return null;
   try {
@@ -86,6 +122,19 @@ function writeEventsMirror(events) {
 function dispatchCalendarUpdated(events) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(CALENDAR_UPDATED_EVENT, { detail: { events } }));
+}
+
+function eventMatchesId(ev, eventId) {
+  if (!ev || !eventId) return false;
+  const target = String(eventId).trim();
+  if (!target) return false;
+  if (ev.id === target) return true;
+  const targetBare = target.replace(/^innet_/, "");
+  const extBare = String(ev.externalId || "").replace(/^innet_/, "");
+  if (extBare && (extBare === target || extBare === targetBare)) return true;
+  const idBare = String(ev.id || "").replace(/^innet_/, "");
+  const remoteStyleTarget = target.startsWith("innet_") || String(ev.id || "").startsWith("innet_");
+  return remoteStyleTarget && idBare === targetBare;
 }
 
 function sortEvents(events) {
@@ -114,11 +163,15 @@ function mergeEvents(primary = [], secondary = []) {
       const existingTs = Date.parse(existing.updatedAt) || 0;
       const evTs = Date.parse(ev.updatedAt) || 0;
       if (evTs >= existingTs) {
+        const existingCategory = existing.category && existing.category !== "General" ? existing.category : "";
+        const evCategory = ev.category && ev.category !== "General" ? ev.category : "";
         byKey.set(k, {
           ...existing,
           ...ev,
           id: existing.id || ev.id,
           externalId: ev.externalId || existing.externalId,
+          // Portfolio categories are local-only; In-Net Calendar returns "General".
+          category: evCategory || existingCategory || "General",
         });
       }
     }
@@ -136,11 +189,53 @@ function loadLocalEvents(content) {
   return mergeEvents(contentEvents, mirrorEvents);
 }
 
-async function callCalendarProxy(method, pathSuffix = "", body = null, token = "") {
+async function getAdminAccessToken() {
+  try {
+    const client = getSupabaseClient();
+    const { data } = await client.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch {
+    return "";
+  }
+}
+
+export async function getCalendarAdminState() {
+  try {
+    const client = getSupabaseClient();
+    const { data } = await client.auth.getSession();
+    const session = data?.session;
+    if (!session?.access_token || !session?.user) {
+      return { canManage: false, email: "", role: "" };
+    }
+    const email = String(session.user.email || "").trim().toLowerCase();
+    if (email === "manoharorignal@gmail.com" || email === "pvcmanohar@gmail.com") {
+      return { canManage: true, email, role: "superuser" };
+    }
+    if (!email) return { canManage: false, email: "", role: "" };
+    const { data: roleRow, error } = await client
+      .from("admin_roles")
+      .select("role, is_blocked")
+      .eq("email", email)
+      .maybeSingle();
+    if (error || !roleRow || roleRow.is_blocked) {
+      return { canManage: false, email, role: "" };
+    }
+    const role = String(roleRow.role || "viewer").trim().toLowerCase();
+    return { canManage: role !== "viewer", email, role };
+  } catch {
+    return { canManage: false, email: "", role: "" };
+  }
+}
+
+async function callCalendarProxy(method, pathSuffix = "", body = null, token = "", options = {}) {
   try {
     const headers = { Accept: "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body) headers["Content-Type"] = "application/json";
+    if (options?.admin) {
+      const adminToken = await getAdminAccessToken();
+      if (adminToken) headers["x-portfolio-admin-token"] = adminToken;
+    }
 
     const res = await fetch(`/api/in-net-calendar${pathSuffix}`, {
       method,
@@ -156,12 +251,14 @@ async function callCalendarProxy(method, pathSuffix = "", body = null, token = "
 
 export function getCalendarConnectionState() {
   const meta = readAuthMeta();
-  const connected = Boolean(meta.connected && meta.token);
+  const connected = Boolean(meta.connected);
   return {
     url: IN_NET_CALENDAR_CONFIG.url,
     loginUrl: IN_NET_CALENDAR_CONFIG.loginUrl,
     email: meta.email || IN_NET_CALENDAR_CONFIG.accountEmail,
     connected,
+    serverConnected: Boolean(meta.serverConnected),
+    authMode: meta.authMode || (connected ? "session" : ""),
     lastSyncedAt: meta.lastSyncedAt || "",
     syncStatus: connected ? "connected" : "local-sync",
   };
@@ -183,13 +280,17 @@ export async function connectInNetCalendar({ email, password } = {}) {
     };
   }
 
-  const connected = Boolean(data.connected && data.token);
+  const connected = Boolean(data.connected);
   const meta = readAuthMeta();
+  const token = connected ? data.token || (data.authMode === "api-key" ? "" : meta.token || "") : "";
+  const authMode = connected ? data.authMode || (token ? "session" : "api-key") : "";
   writeAuthMeta({
     ...meta,
     email: data.accountEmail || cleanEmail,
     connected,
-    token: connected ? data.token : "",
+    token,
+    authMode,
+    serverConnected: connected && authMode === "api-key",
     lastSyncedAt: connected ? new Date().toISOString() : meta.lastSyncedAt || "",
   });
 
@@ -206,6 +307,8 @@ export function disconnectInNetCalendar() {
   writeAuthMeta({
     email: meta.email || IN_NET_CALENDAR_CONFIG.accountEmail,
     connected: false,
+    serverConnected: false,
+    authMode: "",
     token: "",
     lastSyncedAt: meta.lastSyncedAt || "",
   });
@@ -219,18 +322,21 @@ export async function fetchCalendarEvents({ month = "", content = null } = {}) {
   const data = await callCalendarProxy("GET", qs, null, meta.token || "");
 
   let merged = local;
-  if (data && Array.isArray(data.events) && data.events.length > 0) {
-    merged = mergeEvents(local, data.events);
+  const scopedMonth = month ? String(month).slice(0, 7) : "";
+  if (data && data.connected && Array.isArray(data.events)) {
+    const remoteEvents = data.events.map(normalizeCalendarEvent);
+    const remoteExtIds = new Set(remoteEvents.map((ev) => ev.externalId).filter(Boolean));
+    const keptLocal = local.filter((ev) => {
+      if (ev.source !== "in-net-calendar" || ev.syncStatus !== "synced") return true;
+      if (scopedMonth && !ev.date.startsWith(scopedMonth)) return true;
+      return Boolean(ev.externalId && remoteExtIds.has(ev.externalId));
+    });
+    merged = mergeEvents(remoteEvents, keptLocal);
     writeEventsMirror(merged);
   }
 
-  if (data && data.connected) {
-    writeAuthMeta({
-      ...meta,
-      email: data.accountEmail || meta.email || IN_NET_CALENDAR_CONFIG.accountEmail,
-      connected: true,
-      lastSyncedAt: new Date().toISOString(),
-    });
+  if (data) {
+    updateAuthFromProxy(data, meta);
   }
 
   const filtered = month ? merged.filter((ev) => ev.date.startsWith(String(month).slice(0, 7))) : merged;
@@ -255,18 +361,23 @@ export async function createCalendarEvent(eventInput, contentCtx = null) {
     "POST",
     "",
     { action: "create", token: meta.token || "", event: draft },
-    meta.token || ""
+    meta.token || "",
+    { admin: true }
   );
 
+  if (proxyRes) updateAuthFromProxy(proxyRes, meta);
+
   const syncedRemote = Boolean(proxyRes?.syncedRemote);
+  const remoteEvent = proxyRes?.event && typeof proxyRes.event === "object" ? proxyRes.event : {};
   const finalEvent = normalizeCalendarEvent({
     ...draft,
-    ...(proxyRes?.event && typeof proxyRes.event === "object" ? proxyRes.event : {}),
+    ...remoteEvent,
     id: draft.id,
-    externalId: proxyRes?.event?.externalId || draft.externalId,
+    externalId: remoteEvent.externalId || draft.externalId,
+    category: draft.category,
     source: syncedRemote ? "in-net-calendar" : "portfolio",
     syncStatus: syncedRemote ? "synced" : "pending",
-    updatedAt: new Date().toISOString(),
+    updatedAt: syncedRemote && remoteEvent.updatedAt ? remoteEvent.updatedAt : new Date().toISOString(),
   });
 
   const nextEvents = sortEvents([...current.filter((e) => e.id !== finalEvent.id), finalEvent]);
@@ -283,7 +394,7 @@ export async function createCalendarEvent(eventInput, contentCtx = null) {
 export async function updateCalendarEvent(eventId, patch, contentCtx = null) {
   const current = loadLocalEvents(contentCtx?.content);
   const meta = readAuthMeta();
-  const existing = current.find((ev) => ev.id === eventId || (ev.externalId && ev.externalId === eventId));
+  const existing = current.find((ev) => eventMatchesId(ev, eventId));
   if (!existing) {
     return createCalendarEvent({ ...patch, id: eventId || makeEventId() }, contentCtx);
   }
@@ -301,17 +412,23 @@ export async function updateCalendarEvent(eventId, patch, contentCtx = null) {
     "POST",
     "",
     { action: "update", token: meta.token || "", eventId: existing.externalId || existing.id, event: updated },
-    meta.token || ""
+    meta.token || "",
+    { admin: true }
   );
 
+  if (proxyRes) updateAuthFromProxy(proxyRes, meta);
+
   const syncedRemote = Boolean(proxyRes?.syncedRemote);
+  const remoteEvent = proxyRes?.event && typeof proxyRes.event === "object" ? proxyRes.event : {};
   const finalEvent = normalizeCalendarEvent({
     ...updated,
-    ...(proxyRes?.event && typeof proxyRes.event === "object" ? proxyRes.event : {}),
+    ...remoteEvent,
     id: existing.id,
-    externalId: proxyRes?.event?.externalId || existing.externalId,
+    externalId: remoteEvent.externalId || existing.externalId,
+    category: updated.category,
+    source: syncedRemote ? "in-net-calendar" : "portfolio",
     syncStatus: syncedRemote ? "synced" : "pending",
-    updatedAt: new Date().toISOString(),
+    updatedAt: syncedRemote && remoteEvent.updatedAt ? remoteEvent.updatedAt : new Date().toISOString(),
   });
 
   const nextEvents = sortEvents(current.map((ev) => (ev.id === existing.id ? finalEvent : ev)));
@@ -328,15 +445,18 @@ export async function updateCalendarEvent(eventId, patch, contentCtx = null) {
 export async function deleteCalendarEvent(eventId, contentCtx = null) {
   const current = loadLocalEvents(contentCtx?.content);
   const meta = readAuthMeta();
-  const target = current.find((ev) => ev.id === eventId || (ev.externalId && ev.externalId === eventId));
-  const nextEvents = current.filter((ev) => ev.id !== eventId && ev.externalId !== eventId);
+  const target = current.find((ev) => eventMatchesId(ev, eventId));
+  const nextEvents = current.filter((ev) => !eventMatchesId(ev, eventId));
 
   const proxyRes = await callCalendarProxy(
     "POST",
     "",
     { action: "delete", token: meta.token || "", eventId: target?.externalId || eventId },
-    meta.token || ""
+    meta.token || "",
+    { admin: true }
   );
+
+  if (proxyRes) updateAuthFromProxy(proxyRes, meta);
 
   writeEventsMirror(nextEvents);
 
@@ -353,39 +473,53 @@ export async function syncCalendarEvents(contentCtx = null) {
   const meta = readAuthMeta();
   let syncedCount = 0;
 
-  // Attempt to push pending local events first when connected
-  if (meta.token) {
-    const updatedList = [];
-    for (const ev of events) {
-      if (ev.syncStatus === "pending") {
-        const action = ev.externalId ? "update" : "create";
-        const res = await callCalendarProxy(
-          "POST",
-          "",
-          { action, token: meta.token, eventId: ev.externalId || ev.id, event: ev },
-          meta.token
+  // Attempt to push pending local events first. The proxy may hold a
+  // server-side session (env password/token) even when the client has no token.
+  const updatedList = [];
+  let lastProxyRes = null;
+  for (const ev of events) {
+    if (ev.syncStatus === "pending") {
+      const action = ev.externalId ? "update" : "create";
+      const res = await callCalendarProxy(
+        "POST",
+        "",
+        { action, token: meta.token || "", eventId: ev.externalId || ev.id, event: ev },
+        meta.token || "",
+        { admin: true }
+      );
+      if (res) lastProxyRes = res;
+      if (res?.syncedRemote) {
+        syncedCount += 1;
+        const remoteEvent = res?.event && typeof res.event === "object" ? res.event : {};
+        updatedList.push(
+          normalizeCalendarEvent({
+            ...ev,
+            ...remoteEvent,
+            id: ev.id,
+            externalId: remoteEvent.externalId || ev.externalId,
+            category: ev.category,
+            source: "in-net-calendar",
+            syncStatus: "synced",
+            updatedAt: remoteEvent.updatedAt || new Date().toISOString(),
+          })
         );
-        if (res?.syncedRemote) {
-          syncedCount += 1;
-          updatedList.push(
-            normalizeCalendarEvent({
-              ...ev,
-              externalId: res?.event?.externalId || ev.externalId,
-              syncStatus: "synced",
-            })
-          );
-          continue;
-        }
+        continue;
       }
-      updatedList.push(ev);
     }
-    events = sortEvents(updatedList);
+    updatedList.push(ev);
   }
+  events = sortEvents(updatedList);
 
   const syncRes = await callCalendarProxy("POST", "", { action: "sync", token: meta.token || "" }, meta.token || "");
-  if (syncRes && Array.isArray(syncRes.events) && syncRes.events.length > 0) {
-    syncedCount += syncRes.events.length;
-    events = mergeEvents(events, syncRes.events);
+  if (syncRes && syncRes.connected && Array.isArray(syncRes.events)) {
+    const remoteEvents = syncRes.events.map(normalizeCalendarEvent);
+    const remoteExtIds = new Set(remoteEvents.map((ev) => ev.externalId).filter(Boolean));
+    const remainingLocal = events.filter((ev) => {
+      if (ev.source !== "in-net-calendar" || ev.syncStatus !== "synced") return true;
+      return Boolean(ev.externalId && remoteExtIds.has(ev.externalId));
+    });
+    syncedCount += remoteEvents.length;
+    events = mergeEvents(remoteEvents, remainingLocal);
   }
 
   writeEventsMirror(events);
@@ -393,13 +527,9 @@ export async function syncCalendarEvents(contentCtx = null) {
     await contentCtx.saveDailyLogsImmediate({ calendarEvents: events });
   }
 
-  if (syncRes) {
-    writeAuthMeta({
-      ...meta,
-      email: syncRes.accountEmail || meta.email || IN_NET_CALENDAR_CONFIG.accountEmail,
-      connected: Boolean(syncRes.connected && meta.token),
-      lastSyncedAt: new Date().toISOString(),
-    });
+  const authRes = syncRes || lastProxyRes;
+  if (authRes) {
+    updateAuthFromProxy(authRes, meta);
   }
 
   dispatchCalendarUpdated(events);
