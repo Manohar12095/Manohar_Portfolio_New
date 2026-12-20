@@ -2,7 +2,7 @@ const { Client } = require('pg');
 const { createClient } = require('@supabase/supabase-js');
 
 async function recreateTempUser() {
-  const client = new Client({ connectionString: 'postgresql://postgres:AAmanohar1.60@db.sqbrczfojykfhfugbisr.supabase.co:5432/postgres' });
+  const client = new Client({ connectionString: (process.env.SUPABASE_DB_URL || "") });
   await client.connect();
   
   // Remove broken manual row from auth.users and auth.identities
@@ -18,7 +18,7 @@ async function recreateTempUser() {
   );
 
   const testEmail = 'temp@manohar.com';
-  const testPassword = 'TempPassword123!';
+  const testPassword = process.env.TEST_USER_PASSWORD;
 
   const { data: suData, error: suErr } = await supabase.auth.signUp({
     email: testEmail,
@@ -49,7 +49,7 @@ async function recreateTempUser() {
   });
 
   if (siErr) console.error('Sign in verification failed:', siErr.message);
-  else console.log('LOGIN VERIFIED! temp@manohar.com can now log in with password: TempPassword123!');
+  else console.log('LOGIN VERIFIED! temp@manohar.com can now log in with password: TEST_USER_PASSWORD');
 }
 
 recreateTempUser().catch(console.error);

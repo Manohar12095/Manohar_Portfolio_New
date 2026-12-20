@@ -7,7 +7,7 @@ const supabase = createClient(
 
 async function testFlow() {
   const email = 'flow_test_' + Date.now() + '@manohar.com';
-  const password = 'TestFlowPassword123!';
+  const password = process.env.TEST_USER_PASSWORD;
 
   console.log('Signing up with', email);
   const { data: suData, error: suErr } = await supabase.auth.signUp({

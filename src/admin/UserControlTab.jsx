@@ -3,7 +3,6 @@ import {
   Shield, UserCheck, UserX, Crown, Edit3, Eye, Plus, 
   Trash2, AlertTriangle, Check, RefreshCw, Key, Copy, EyeOff, Sparkles, X, Lock, Ban, Unlock
 } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
 import { getAdapter } from "../data/store";
 import { BLOCK_DURATIONS, enforceVisitorBlock, releaseVisitorBlock } from "../lib/blocking";
 
@@ -74,55 +73,23 @@ export default function UserControlTab({ currentUserEmail, currentUserRole }) {
       return;
     }
 
-    if (passwordClean.length < 6) {
-      alert("Password must be at least 6 characters long.");
+    if (passwordClean.length < 8) {
+      alert("Password must be at least 8 characters long.");
       return;
     }
 
     setSubmitting(true);
     try {
-      let userId = null;
-      const supaUrl = import.meta.env.VITE_SUPABASE_URL || "https://sqbrczfojykfhfugbisr.supabase.co";
-      const supaKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
-      const tempAuthClient = createClient(supaUrl, supaKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false,
-          storageKey: "portfolio-admin-signup-helper",
-        },
+      // Create/update the admin account + role atomically through the superuser-only
+      // database RPC. Public signup is disabled, so admin accounts are provisioned
+      // only through this server-side path.
+      const { error: rpcErr } = await supabase.rpc("create_or_update_admin_user", {
+        new_email: emailClean,
+        new_password: passwordClean,
+        new_role: newRole,
       });
 
-      // 1. Register user with standard Supabase Auth
-      const { data: signData, error: signErr } = await tempAuthClient.auth.signUp({
-        email: emailClean,
-        password: passwordClean
-      });
-
-      if (signErr && !signErr.message?.includes("already registered")) {
-        // Fallback to RPC if signup API gives special error
-        const { data: rpcData, error: rpcErr } = await supabase.rpc("create_or_update_admin_user", {
-          new_email: emailClean,
-          new_password: passwordClean,
-          new_role: newRole
-        });
-        if (rpcErr) throw signErr;
-        userId = rpcData?.user_id;
-      } else {
-        userId = signData?.user?.id;
-      }
-
-      // 2. Assign role in public.admin_roles
-      const { error: roleErr } = await supabase
-        .from("admin_roles")
-        .upsert({
-          user_id: userId || "00000000-0000-0000-0000-000000000000",
-          email: emailClean,
-          role: newRole,
-          updated_at: new Date().toISOString()
-        }, { onConflict: "email" });
-
-      if (roleErr) throw roleErr;
+      if (rpcErr) throw rpcErr;
 
       setCreatedCredentials({
         email: emailClean,

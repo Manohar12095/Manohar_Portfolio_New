@@ -2,7 +2,7 @@ const { Client } = require('pg');
 const { createClient } = require('@supabase/supabase-js');
 
 async function setup() {
-  const connectionString = 'postgresql://postgres:AAmanohar1.60@db.sqbrczfojykfhfugbisr.supabase.co:5432/postgres';
+  const connectionString = (process.env.SUPABASE_DB_URL || "");
   const client = new Client({ connectionString });
   
   await client.connect();

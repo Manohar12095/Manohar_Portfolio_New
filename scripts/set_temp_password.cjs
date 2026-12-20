@@ -1,17 +1,17 @@
 const { Client } = require('pg');
 
 const client = new Client({
-  connectionString: 'postgresql://postgres:AAmanohar1.60@db.sqbrczfojykfhfugbisr.supabase.co:5432/postgres'
+  connectionString: (process.env.SUPABASE_DB_URL || "")
 });
 
 async function setPassword() {
   await client.connect();
   
   // We can use Supabase pgcrypto to update encrypted_password
-  // or use crypt('Temp123', gen_salt('bf'))
+  // or use crypt(process.env.TEST_USER_PASSWORD, gen_salt('bf'))
   const sql = `
     UPDATE auth.users
-    SET encrypted_password = crypt('Temp123', gen_salt('bf')),
+    SET encrypted_password = crypt(process.env.TEST_USER_PASSWORD, gen_salt('bf')),
         updated_at = NOW(),
         email_confirmed_at = NOW()
     WHERE email ILIKE 'temp@manohar.com';

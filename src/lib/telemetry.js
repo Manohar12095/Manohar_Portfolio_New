@@ -338,12 +338,14 @@ export async function recordSecurityAlert({ event_type, severity = "critical", d
         const threatLevel =
           normalizedSeverity === "critical" ? "critical" : normalizedSeverity === "yellow" ? "alert" : "normal";
         supabase
-          .from("visitor_telemetry")
-          .update({
-            threat_level: threatLevel,
-            last_active_at: new Date().toISOString(),
+          .rpc("write_visitor_telemetry", {
+            p_session_id: sessionId,
+            p_payload: {
+              threat_level: threatLevel,
+              last_active_at: new Date().toISOString(),
+            },
+            p_is_update: true,
           })
-          .eq("session_id", sessionId)
           .then(() => {});
       } catch {
         /* ignore */
@@ -359,10 +361,6 @@ export async function recordSecurityAlert({ event_type, severity = "critical", d
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function escapeIlike(str) {
-  return str.replace(/[%_\\]/g, "\\$&");
 }
 
 function stripDuplicateSuffix(name) {
@@ -430,17 +428,12 @@ function buildLoginEntry(loginNumber, snapshot, deviceId, entryPath, source, ema
 }
 
 async function upsertTelemetrySafe(supabase, payload, isUpdate = false, matchSessionId = null) {
-  const exec = (data) =>
-    isUpdate && matchSessionId
-      ? supabase.from("visitor_telemetry").update(data).eq("session_id", matchSessionId)
-      : supabase.from("visitor_telemetry").upsert(data, { onConflict: "session_id" });
-
-  const { error } = await exec(payload);
-  if (error && /device_id|login_count|login_history/i.test(error.message || "")) {
-    const { device_id, login_count, login_history, ...fallback } = payload;
-    const retry = await exec(fallback);
-    if (retry.error) console.warn("Visitor telemetry write fallback error:", retry.error.message);
-  } else if (error) {
+  const { error } = await supabase.rpc("write_visitor_telemetry", {
+    p_session_id: isUpdate && matchSessionId ? matchSessionId : payload?.session_id,
+    p_payload: payload,
+    p_is_update: !!isUpdate && !!matchSessionId,
+  });
+  if (error) {
     console.warn("Visitor telemetry write error:", error.message);
   }
 }
@@ -505,42 +498,29 @@ export async function recordVisitorLogin(name, options = {}) {
             OWNER_EMAILS.includes(email || "") ||
             ["manoharorignal", "pvcmanohar", "manohar"].includes(stripDuplicateSuffix(rawName).toLowerCase());
 
-          let query = supabase
-            .from("visitor_telemetry")
-            .select("*")
-            .order("login_count", { ascending: false })
-            .order("last_active_at", { ascending: false });
-
-          if (isOwner) {
-            query = query.in("visitor_name", ["manoharorignal", "Manohar", "manohar", "pvcmanohar"]);
-          } else {
-            query = query.ilike("visitor_name", escapeIlike(stripDuplicateSuffix(rawName)));
-          }
-
-          const { data: candidates } = await query.limit(25);
+          const { data: candidates } = await supabase.rpc("lookup_visitor_telemetry", {
+            p_mode: isOwner ? "admin_owner" : "admin_user",
+            p_name: isOwner ? null : stripDuplicateSuffix(rawName),
+          });
           if (Array.isArray(candidates) && candidates.length > 0) {
             matchedRow =
               (isOwner && candidates.find((r) => (r.visitor_name || "").toLowerCase() === "manoharorignal")) ||
               candidates[0];
           }
         } else if (isInitial) {
-          const { data: guestRows } = await supabase
-            .from("visitor_telemetry")
-            .select("*")
-            .eq("device_id", deviceId)
-            .ilike("visitor_name", "Guest (%)")
-            .order("last_active_at", { ascending: false })
-            .limit(5);
+          const { data: guestRows } = await supabase.rpc("lookup_visitor_telemetry", {
+            p_mode: "initial_guest",
+            p_device_id: deviceId,
+          });
           if (Array.isArray(guestRows) && guestRows.length > 0) {
             matchedRow = guestRows[0];
           }
         } else {
           const baseName = stripDuplicateSuffix(rawName);
-          const { data: nameCandidates } = await supabase
-            .from("visitor_telemetry")
-            .select("*")
-            .ilike("visitor_name", `${escapeIlike(baseName)}%`)
-            .order("login_time", { ascending: true });
+          const { data: nameCandidates } = await supabase.rpc("lookup_visitor_telemetry", {
+            p_mode: "named",
+            p_name: baseName,
+          });
 
           const baseRegex = new RegExp(`^${escapeRegExp(baseName)}(?:\\((\\d+)\\))?$`, "i");
           const matchingRows = (nameCandidates || []).filter((r) =>
@@ -743,16 +723,19 @@ function flushTelemetryData(useKeepalive = false) {
       const supaUrl = supabase.supabaseUrl;
       const supaKey = supabase.supabaseKey;
       if (supaUrl && supaKey) {
-        fetch(`${supaUrl}/rest/v1/visitor_telemetry?session_id=eq.${encodeURIComponent(sessionId)}`, {
-          method: "PATCH",
+        fetch(`${supaUrl}/rest/v1/rpc/write_visitor_telemetry`, {
+          method: "POST",
           keepalive: true,
           headers: {
             "Content-Type": "application/json",
             apikey: supaKey,
             Authorization: `Bearer ${supaKey}`,
-            Prefer: "return=minimal",
           },
-          body: JSON.stringify(updatePayload),
+          body: JSON.stringify({
+            p_session_id: sessionId,
+            p_payload: updatePayload,
+            p_is_update: true,
+          }),
         }).catch(() => {});
         return;
       }
@@ -762,9 +745,11 @@ function flushTelemetryData(useKeepalive = false) {
   }
 
   supabase
-    .from("visitor_telemetry")
-    .update(updatePayload)
-    .eq("session_id", sessionId)
+    .rpc("write_visitor_telemetry", {
+      p_session_id: sessionId,
+      p_payload: updatePayload,
+      p_is_update: true,
+    })
     .then(() => {})
     .catch(() => {});
 }

@@ -3,7 +3,7 @@ const { createClient } = require('@supabase/supabase-js');
 
 const supaUrl = "https://sqbrczfojykfhfugbisr.supabase.co";
 const supaKey = "sb_publishable_2sr3UUxFtn5ypkr8tCHWpA_Oxr6FMdl";
-const pgConnStr = "postgresql://postgres:AAmanohar1.60@db.sqbrczfojykfhfugbisr.supabase.co:5432/postgres";
+const pgConnStr = (process.env.SUPABASE_DB_URL || "");
 
 async function verifyAll() {
   console.log("=== STARTING FULL PROJECT VERIFICATION ===");
@@ -95,7 +95,7 @@ async function verifyAll() {
   console.log("\n--- Testing User Auth Login Flow ---");
   const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
     email: "temp@manohar.com",
-    password: "Temp123"
+    password: process.env.TEST_USER_PASSWORD
   });
   if (authErr) {
     console.log("9. Auth Sign-in with Temp123 FAILED:", authErr.message);
