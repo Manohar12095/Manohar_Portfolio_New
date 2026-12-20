@@ -127,11 +127,13 @@ export default function App() {
   }
 
   // Step 6: Authenticated visitor public portfolio
+  // Daily Logs is a data-dense utility page: keep the 3D backdrop static (no animation) on this route only.
+  const freezeSceneOnDailyLog = pathname === "/dailylog" || pathname.startsWith("/dailylog/");
   return (
     <>
       <SEOHead />
       <Suspense fallback={null}>
-        <SceneBackground paused={false} />
+        <SceneBackground paused={freezeSceneOnDailyLog} />
       </Suspense>
       <a className="skip" href="#main">
         Skip to content
