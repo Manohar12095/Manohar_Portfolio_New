@@ -113,26 +113,8 @@ export default function App() {
     );
   }
 
-  // Step 5: Public legal pages are reachable even before visitorName is entered
-  if (pathname === "/privacy" || pathname === "/terms") {
-    const isTerms = pathname === "/terms";
-    return (
-      <>
-        <SEOHead />
-        <Suspense fallback={null}>
-          <SceneBackground paused={false} />
-        </Suspense>
-        <ErrorBoundary title={isTerms ? "Could not display Terms of Use" : "Could not display Privacy Policy"}>
-          <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
-            {isTerms ? <Terms /> : <PrivacyPolicy />}
-          </Suspense>
-        </ErrorBoundary>
-      </>
-    );
-  }
-
-  // Step 6: Visitor name collection entry screen (3D scene paused behind solid overlay)
-  if (!visitorName) {
+  // Step 5: Every public route (including legal pages and /dailylog) requires a visitor name first
+  if (!visitorName || visitorName.trim().length < 2) {
     return (
       <>
         <SEOHead />
@@ -144,7 +126,7 @@ export default function App() {
     );
   }
 
-  // Step 7: Authenticated visitor public portfolio
+  // Step 6: Authenticated visitor public portfolio
   return (
     <>
       <SEOHead />

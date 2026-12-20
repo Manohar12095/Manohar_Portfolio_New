@@ -7,43 +7,28 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Edit3,
   ExternalLink,
   FileText,
   Film,
   Image as ImageIcon,
-  Link2,
   Mail,
-  Plus,
-  RefreshCw,
   Search,
   Sparkles,
-  Trash2,
   Trophy,
-  Unlink,
   X,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext";
-import { getSupabaseClient } from "../lib/supabaseSingleton";
 import { loadDailyLogs, sortAndFilterDailyLogs } from "../lib/dailyLogsStore";
 import {
   IN_NET_CALENDAR_CONFIG,
-  connectInNetCalendar,
-  createCalendarEvent,
-  deleteCalendarEvent,
-  disconnectInNetCalendar,
   fetchCalendarEvents,
-  getCalendarAdminState,
   getCalendarConnectionState,
-  syncCalendarEvents,
-  updateCalendarEvent,
 } from "../lib/inNetCalendar";
 import SmartImage from "../components/SmartImage";
 import VideoSurface from "../components/VideoSurface";
 import { parseVideo, safeUrl } from "../lib/url";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const EVENT_CATEGORIES = ["General", "Work", "Milestone", "Learning", "Meeting", "Personal"];
 
 function toIsoDate(year, monthIndex, day) {
   return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -81,8 +66,7 @@ function buildMonthGrid(year, monthIndex) {
 }
 
 export default function DailyLog() {
-  const contentCtx = useContent();
-  const { content } = contentCtx;
+  const { content } = useContent();
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -95,7 +79,6 @@ export default function DailyLog() {
     Array.isArray(content?.dailyLogs?.calendarEvents) ? content.dailyLogs.calendarEvents : []
   );
   const [connection, setConnection] = useState(() => getCalendarConnectionState());
-  const [canManageCalendar, setCanManageCalendar] = useState(false);
 
   const [selectedDate, setSelectedDate] = useState("");
   const [sortBy, setSortBy] = useState("date-desc");
@@ -103,18 +86,6 @@ export default function DailyLog() {
   const [filter, setFilter] = useState("all");
 
   const [loadingCal, setLoadingCal] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [syncNotice, setSyncNotice] = useState(null);
-
-  const [eventModal, setEventModal] = useState(null);
-  const [savingEvent, setSavingEvent] = useState(false);
-  const [eventFormError, setEventFormError] = useState("");
-
-  const [connectOpen, setConnectOpen] = useState(false);
-  const [connectEmail, setConnectEmail] = useState(IN_NET_CALENDAR_CONFIG.accountEmail);
-  const [connectPassword, setConnectPassword] = useState("");
-  const [connecting, setConnecting] = useState(false);
-  const [connectError, setConnectError] = useState("");
 
   const [lightboxImage, setLightboxImage] = useState(null);
 
@@ -132,38 +103,6 @@ export default function DailyLog() {
   useEffect(() => {
     setLogs(loadDailyLogs(content));
   }, [content]);
-
-  // Public visitors can view/sync the calendar; only signed-in admins may edit events.
-  useEffect(() => {
-    let alive = true;
-    const refreshAdminState = async () => {
-      const state = await getCalendarAdminState();
-      if (alive) setCanManageCalendar(Boolean(state?.canManage));
-    };
-    refreshAdminState();
-    let subscription = null;
-    try {
-      const client = getSupabaseClient();
-      const res = client?.auth?.onAuthStateChange?.(() => {
-        window.setTimeout(refreshAdminState, 0);
-      });
-      subscription = res?.data?.subscription || null;
-    } catch {
-      /* ignore */
-    }
-    return () => {
-      alive = false;
-      try {
-        subscription?.unsubscribe?.();
-      } catch {
-        /* ignore */
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!canManageCalendar) setEventModal(null);
-  }, [canManageCalendar]);
 
   useEffect(() => {
     const onLogsUpdated = (e) => {
@@ -205,170 +144,16 @@ export default function DailyLog() {
     refreshCalendar();
   }, [refreshCalendar]);
 
-  // Close modals on Escape
+  // Close lightbox on Escape
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") {
-        setEventModal(null);
-        setConnectOpen(false);
         setLightboxImage(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  const handleSyncCalendar = async () => {
-    if (syncing) return;
-    setSyncing(true);
-    setSyncNotice(null);
-    try {
-      const res = await syncCalendarEvents(contentCtx);
-      if (Array.isArray(res?.events)) setEvents(res.events);
-      if (res?.connection) setConnection(res.connection);
-      setSyncNotice({
-        type: "ok",
-        text: `Synced ${res?.syncedCount ?? res?.events?.length ?? 0} calendar event(s) with In-Net Calendar.`,
-      });
-    } catch (err) {
-      setSyncNotice({
-        type: "error",
-        text: err?.message || "Could not sync calendar right now.",
-      });
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleConnectSubmit = async (e) => {
-    e.preventDefault();
-    if (connecting) return;
-    setConnectError("");
-    setConnecting(true);
-    try {
-      const res = await connectInNetCalendar({
-        email: connectEmail.trim() || IN_NET_CALENDAR_CONFIG.accountEmail,
-        password: connectPassword,
-      });
-      setConnection(getCalendarConnectionState());
-      if (res?.connected) {
-        setConnectOpen(false);
-        setConnectPassword("");
-        setSyncNotice({
-          type: "ok",
-          text: `Connected to In-Net Calendar as ${connectEmail.trim() || IN_NET_CALENDAR_CONFIG.accountEmail}.`,
-        });
-        await refreshCalendar();
-      } else {
-        setConnectError(
-          res?.message ||
-            "Remote authentication requires valid In-Net Calendar credentials; local portfolio two-way sync remains active."
-        );
-      }
-    } catch (err) {
-      setConnectError(err?.message || "Connection failed.");
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  const handleDisconnect = () => {
-    disconnectInNetCalendar();
-    setConnection(getCalendarConnectionState());
-    setSyncNotice({ type: "info", text: "Disconnected remote In-Net Calendar session." });
-  };
-
-  const openCreateEvent = () => {
-    if (!canManageCalendar) return;
-    setEventFormError("");
-    setEventModal({
-      mode: "create",
-      title: "",
-      date: selectedDate || todayIso,
-      startTime: "09:00",
-      endTime: "10:00",
-      category: "Work",
-      description: "",
-    });
-  };
-
-  const openEditEvent = (ev) => {
-    if (!canManageCalendar) return;
-    setEventFormError("");
-    setEventModal({
-      mode: "edit",
-      id: ev.id,
-      title: ev.title || "",
-      date: ev.date || todayIso,
-      startTime: ev.startTime || "09:00",
-      endTime: ev.endTime || "10:00",
-      category: ev.category || "Work",
-      description: ev.description || "",
-    });
-  };
-
-  const handleSaveEvent = async (e) => {
-    e.preventDefault();
-    if (!eventModal || savingEvent || !canManageCalendar) return;
-    const title = eventModal.title.trim();
-    if (!title) {
-      setEventFormError("Please enter an event title.");
-      return;
-    }
-    if (!eventModal.date) {
-      setEventFormError("Please choose an event date.");
-      return;
-    }
-    setEventFormError("");
-    setSavingEvent(true);
-    try {
-      const payload = {
-        title,
-        date: eventModal.date,
-        startTime: eventModal.startTime || "09:00",
-        endTime: eventModal.endTime || "10:00",
-        category: eventModal.category || "Work",
-        description: eventModal.description.trim(),
-      };
-      if (eventModal.mode === "edit" && eventModal.id) {
-        const res = await updateCalendarEvent(eventModal.id, payload, contentCtx);
-        if (Array.isArray(res?.events)) setEvents(res.events);
-        setSyncNotice({
-          type: "ok",
-          text: res?.syncedRemote
-            ? `Updated "${title}" and synced to In-Net Calendar.`
-            : `Updated "${title}" in portfolio calendar (ready for two-way sync).`,
-        });
-      } else {
-        const res = await createCalendarEvent(payload, contentCtx);
-        if (Array.isArray(res?.events)) setEvents(res.events);
-        setSyncNotice({
-          type: "ok",
-          text: res?.syncedRemote
-            ? `Created "${title}" and synced to In-Net Calendar.`
-            : `Created "${title}" in portfolio calendar (ready for two-way sync).`,
-        });
-      }
-      setConnection(getCalendarConnectionState());
-      setEventModal(null);
-    } catch (err) {
-      setEventFormError(err?.message || "Could not save event.");
-    } finally {
-      setSavingEvent(false);
-    }
-  };
-
-  const handleDeleteEvent = async (ev) => {
-    if (!canManageCalendar) return;
-    try {
-      const res = await deleteCalendarEvent(ev.id, contentCtx);
-      if (Array.isArray(res?.events)) setEvents(res.events);
-      setConnection(getCalendarConnectionState());
-      setSyncNotice({ type: "info", text: `Removed "${ev.title || "event"}".` });
-    } catch (err) {
-      setSyncNotice({ type: "error", text: err?.message || "Could not delete event." });
-    }
-  };
 
   // Map dates to counts of logs & calendar events for fast cell badge rendering
   const dayActivityMap = useMemo(() => {
@@ -440,7 +225,7 @@ export default function DailyLog() {
         <div className="dailylog-header-row">
           <div className="dailylog-title-area">
             <span className="certs-badge">
-              <CalendarDays size={15} /> Daily Progress &amp; Two-Way Calendar Sync
+              <CalendarDays size={15} /> Daily Progress &amp; Calendar
             </span>
             <h1>{content?.dailyLogs?.heading || "Daily Logs & In-Net Calendar"}</h1>
             <p className="body">
@@ -449,27 +234,21 @@ export default function DailyLog() {
             </p>
           </div>
 
-          {/* In-Net Calendar Integration Card */}
+          {/* In-Net Calendar Integration Card (view-only for visitors) */}
           <div className="dailylog-innet-card">
             <div className="dailylog-innet-top">
               <span className={`dailylog-conn-pill ${connection?.connected ? "is-connected" : "is-standby"}`}>
                 <CheckCircle2 size={14} />
-                {connection?.connected ? "In-Net Connected" : "Two-Way Sync Ready"}
+                {connection?.connected ? "In-Net Connected" : "Calendar View"}
               </span>
-              <a
-                href={IN_NET_CALENDAR_CONFIG.loginUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="dailylog-innet-ext"
-              >
-                In-Net Calendar <ExternalLink size={13} />
-              </a>
+              <span className="dailylog-sync-tag is-synced">View Only</span>
             </div>
             <div className="dailylog-innet-email">
               Account: <strong>{connection?.email || IN_NET_CALENDAR_CONFIG.accountEmail}</strong>
             </div>
             <p className="dailylog-innet-note">
-              Check the calendar for availability, then send a message to book a call.
+              Check the calendar for availability, then send a message to book a call. Calendar entries and
+              daily logs are managed privately by the site owner.
             </p>
             <div className="dailylog-innet-actions">
               <Link
@@ -479,62 +258,16 @@ export default function DailyLog() {
               >
                 <Mail size={14} /> Request a call
               </Link>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={handleSyncCalendar}
-                disabled={syncing}
+              <span
+                className="btn btn-soft btn-sm"
+                style={{ cursor: "default", opacity: 0.85 }}
+                title="Visitors can view the calendar, logs, and events. Editing is restricted to the admin dashboard."
               >
-                <RefreshCw size={14} className={syncing ? "spin-icon" : ""} />
-                {syncing ? "Syncing..." : "Sync Calendar"}
-              </button>
-              {connection?.connected ? (
-                connection?.serverConnected ? (
-                  <span
-                    className="btn btn-soft btn-sm"
-                    style={{ cursor: "default", opacity: 0.85 }}
-                    title="Live two-way sync is managed by the server API key configured for this deployment."
-                  >
-                    <CheckCircle2 size={14} /> Live API Sync
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={handleDisconnect}
-                  >
-                    <Unlink size={14} /> Disconnect
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setConnectError("");
-                    setConnectOpen(true);
-                  }}
-                >
-                  <Link2 size={14} /> Connect Account
-                </button>
-              )}
+                <CalendarDays size={14} /> Read-only schedule
+              </span>
             </div>
           </div>
         </div>
-
-        {syncNotice && (
-          <div className={`dailylog-notice is-${syncNotice.type}`} role="status">
-            <span>{syncNotice.text}</span>
-            <button
-              type="button"
-              className="dailylog-notice-close"
-              onClick={() => setSyncNotice(null)}
-              aria-label="Dismiss notice"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
       </header>
 
       {/* Main Two-Column Layout: Calendar + Daily Records */}
@@ -642,21 +375,14 @@ export default function DailyLog() {
                     : `${agendaEvents.length} event${agendaEvents.length === 1 ? "" : "s"}`}
                 </p>
               </div>
-              {canManageCalendar ? (
-                <button type="button" className="btn btn-primary btn-sm" onClick={openCreateEvent}>
-                  <Plus size={15} /> Create Event
-                </button>
-              ) : (
-                <span className="dailylog-sync-tag is-synced">Synced View</span>
-              )}
+              <span className="dailylog-sync-tag is-synced">View Only</span>
             </div>
 
             {agendaEvents.length === 0 ? (
               <div className="dailylog-empty-agenda">
                 <p>
-                  {canManageCalendar
-                    ? `No calendar events ${selectedDate ? "on this date" : "for this month"} yet. Create an event to sync with In-Net Calendar.`
-                    : `No calendar events ${selectedDate ? "on this date" : "for this month"} yet. Events synced from In-Net Calendar will appear here.`}
+                  No calendar events {selectedDate ? "on this date" : "for this month"} yet. Events
+                  synced from In-Net Calendar will appear here.
                 </p>
               </div>
             ) : (
@@ -684,25 +410,6 @@ export default function DailyLog() {
                       )}
                     </div>
                     {ev.description && <p className="dailylog-agenda-desc">{ev.description}</p>}
-                    {canManageCalendar && (
-                      <div className="dailylog-agenda-actions">
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => openEditEvent(ev)}
-                        >
-                          <Edit3 size={13} /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-sm dailylog-del-btn"
-                          onClick={() => handleDeleteEvent(ev)}
-                          aria-label={`Delete ${ev.title}`}
-                        >
-                          <Trash2 size={13} /> Delete
-                        </button>
-                      </div>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -789,7 +496,7 @@ export default function DailyLog() {
               <h3>No matching daily logs</h3>
               <p>
                 {logs.length === 0
-                  ? "No daily logs have been published yet. Add entries from Admin → Daily Logs."
+                  ? "No daily logs have been published yet."
                   : "Try clearing the search query, quick filter, or selected calendar date."}
               </p>
               {(search || selectedDate || filter !== "all") && (
@@ -944,214 +651,6 @@ export default function DailyLog() {
           )}
         </section>
       </div>
-
-      {/* Create / Edit Calendar Event Modal */}
-      {eventModal && canManageCalendar && (
-        <div
-          className="privacy-modal-overlay"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEventModal(null);
-          }}
-        >
-          <div
-            className="privacy-modal-card dailylog-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dailylog-event-modal-title"
-          >
-            <div className="privacy-modal-head">
-              <div className="privacy-modal-title-wrap">
-                <span className="privacy-modal-badge">
-                  <CalendarDays size={18} aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="dailylog-event-modal-title">
-                    {eventModal.mode === "edit" ? "Edit Calendar Event" : "Create Calendar Event"}
-                  </h2>
-                  <p className="privacy-modal-sub">
-                    Two-way sync with In-Net Calendar ({IN_NET_CALENDAR_CONFIG.accountEmail})
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="privacy-modal-close"
-                onClick={() => setEventModal(null)}
-                aria-label="Close event dialog"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form className="dailylog-modal-form" onSubmit={handleSaveEvent}>
-              <label>
-                Event Title *
-                <input
-                  type="text"
-                  required
-                  value={eventModal.title}
-                  onChange={(e) => setEventModal({ ...eventModal, title: e.target.value })}
-                  placeholder="e.g. Portfolio Milestone Review"
-                />
-              </label>
-
-              <div className="dailylog-form-row">
-                <label>
-                  Date *
-                  <input
-                    type="date"
-                    required
-                    value={eventModal.date}
-                    onChange={(e) => setEventModal({ ...eventModal, date: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  Category
-                  <select
-                    value={eventModal.category}
-                    onChange={(e) => setEventModal({ ...eventModal, category: e.target.value })}
-                  >
-                    {EVENT_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="dailylog-form-row">
-                <label>
-                  Start Time
-                  <input
-                    type="time"
-                    value={eventModal.startTime}
-                    onChange={(e) => setEventModal({ ...eventModal, startTime: e.target.value })}
-                  />
-                </label>
-
-                <label>
-                  End Time
-                  <input
-                    type="time"
-                    value={eventModal.endTime}
-                    onChange={(e) => setEventModal({ ...eventModal, endTime: e.target.value })}
-                  />
-                </label>
-              </div>
-
-              <label>
-                Description
-                <textarea
-                  rows={3}
-                  value={eventModal.description}
-                  onChange={(e) => setEventModal({ ...eventModal, description: e.target.value })}
-                  placeholder="Notes or agenda items..."
-                />
-              </label>
-
-              {eventFormError && <p className="dailylog-form-err">{eventFormError}</p>}
-
-              <div className="dailylog-modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => setEventModal(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={savingEvent}>
-                  {savingEvent
-                    ? "Saving..."
-                    : eventModal.mode === "edit"
-                    ? "Save Changes"
-                    : "Create & Sync Event"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Connect In-Net Calendar Modal */}
-      {connectOpen && (
-        <div
-          className="privacy-modal-overlay"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConnectOpen(false);
-          }}
-        >
-          <div
-            className="privacy-modal-card dailylog-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dailylog-connect-modal-title"
-          >
-            <div className="privacy-modal-head">
-              <div className="privacy-modal-title-wrap">
-                <span className="privacy-modal-badge">
-                  <Link2 size={18} aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="dailylog-connect-modal-title">Connect In-Net Calendar</h2>
-                  <p className="privacy-modal-sub">
-                    Authenticate with {IN_NET_CALENDAR_CONFIG.loginUrl}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="privacy-modal-close"
-                onClick={() => setConnectOpen(false)}
-                aria-label="Close connect dialog"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form className="dailylog-modal-form" onSubmit={handleConnectSubmit}>
-              <label>
-                In-Net Calendar Email
-                <input
-                  type="email"
-                  required
-                  value={connectEmail}
-                  onChange={(e) => setConnectEmail(e.target.value)}
-                />
-              </label>
-
-              <label>
-                Password
-                <input
-                  type="password"
-                  value={connectPassword}
-                  onChange={(e) => setConnectPassword(e.target.value)}
-                  placeholder="Enter your In-Net Calendar password"
-                  required
-                />
-              </label>
-
-              {connectError && <p className="dailylog-form-err">{connectError}</p>}
-
-              <div className="dailylog-modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => setConnectOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={connecting}>
-                  {connecting ? "Connecting..." : "Connect Account"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Image Lightbox */}
       {lightboxImage && (

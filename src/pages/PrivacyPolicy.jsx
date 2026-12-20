@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft, Mail, Shield } from "lucide-react";
-import { PRIVACY_SECTIONS } from "../components/PrivacyPolicyModal";
+import { PRIVACY_SECTIONS } from "../data/legal";
 
 export default function PrivacyPolicy() {
   return (

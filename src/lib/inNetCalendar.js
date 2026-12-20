@@ -266,11 +266,17 @@ export function getCalendarConnectionState() {
 
 export async function connectInNetCalendar({ email, password } = {}) {
   const cleanEmail = String(email || IN_NET_CALENDAR_CONFIG.accountEmail).trim() || IN_NET_CALENDAR_CONFIG.accountEmail;
-  const data = await callCalendarProxy("POST", "", {
-    action: "login",
-    email: cleanEmail,
-    password: String(password || ""),
-  });
+  const data = await callCalendarProxy(
+    "POST",
+    "",
+    {
+      action: "login",
+      email: cleanEmail,
+      password: String(password || ""),
+    },
+    "",
+    { admin: true }
+  );
 
   if (!data) {
     return {
@@ -510,7 +516,13 @@ export async function syncCalendarEvents(contentCtx = null) {
   }
   events = sortEvents(updatedList);
 
-  const syncRes = await callCalendarProxy("POST", "", { action: "sync", token: meta.token || "" }, meta.token || "");
+  const syncRes = await callCalendarProxy(
+    "POST",
+    "",
+    { action: "sync", token: meta.token || "" },
+    meta.token || "",
+    { admin: true }
+  );
   if (syncRes && syncRes.connected && Array.isArray(syncRes.events)) {
     const remoteEvents = syncRes.events.map(normalizeCalendarEvent);
     const remoteExtIds = new Set(remoteEvents.map((ev) => ev.externalId).filter(Boolean));

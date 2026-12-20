@@ -758,6 +758,25 @@ export default async function handler(req, res) {
 
   if (method === "POST") {
     const body = await readJsonBody(req);
+
+    // Every POST action (login/connect, sync, create, update, delete) is privileged:
+    // only an authenticated portfolio admin may invoke it. Public visitors use GET only.
+    const admin = await verifyPortfolioAdmin(cfg, extractAdminToken(req, body));
+    if (!admin.ok) {
+      return sendJson(res, 403, {
+        ok: false,
+        connected: false,
+        syncedRemote: false,
+        requiresAuth: true,
+        adminRequired: true,
+        accountEmail: cfg.accountEmail,
+        loginUrl: cfg.loginUrl,
+        event: null,
+        events: [],
+        error: "Admin authentication is required to connect, sync, create, update, or delete In-Net Calendar events.",
+      });
+    }
+
     const action = String(body?.action || "sync").toLowerCase();
     const providedToken = extractBearerToken(req, body);
 
@@ -847,22 +866,6 @@ export default async function handler(req, res) {
     }
 
     if (action === "create" || action === "update" || action === "delete") {
-      const admin = await verifyPortfolioAdmin(cfg, extractAdminToken(req, body));
-      if (!admin.ok) {
-        return sendJson(res, 403, {
-          ok: false,
-          connected: Boolean(cfg.apiKey),
-          syncedRemote: false,
-          requiresAuth: true,
-          adminRequired: true,
-          accountEmail: cfg.accountEmail,
-          loginUrl: cfg.loginUrl,
-          event: body?.event || null,
-          events: [],
-          error: "Admin authentication is required to create, update, or delete In-Net Calendar events.",
-        });
-      }
-
       const evInput = body?.event || null;
       const targetId = String(body?.eventId || evInput?.externalId || evInput?.id || "");
       const result = await pushRemoteMutation(cfg, providedToken, action, targetId, evInput);

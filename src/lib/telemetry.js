@@ -128,18 +128,23 @@ function setActiveSessionId(id) {
   }
 }
 
-/** Checks if visitor has entered their name */
+/** Checks if visitor has entered their name for the current browser session */
 export function getStoredVisitorName() {
-  return sessionStorage.getItem(NAME_KEY) || localStorage.getItem(NAME_KEY) || "";
+  try {
+    return sessionStorage.getItem(NAME_KEY) || "";
+  } catch {
+    return "";
+  }
 }
 
-/** Stores visitor name */
+/** Stores visitor name for the current browser session only (gate is shown again in new sessions) */
 export function setStoredVisitorName(name) {
   const trimmed = (name || "").trim().slice(0, 80);
   if (trimmed) {
     try {
       sessionStorage.setItem(NAME_KEY, trimmed);
-      localStorage.setItem(NAME_KEY, trimmed);
+      // Clear any legacy name persisted from older versions so it can never bypass the gate.
+      localStorage.removeItem(NAME_KEY);
     } catch {
       /* ignore */
     }

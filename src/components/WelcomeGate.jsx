@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useContent } from "../context/ContentContext";
-import { recordVisitorLogin, logVisitorAction } from "../lib/telemetry";
+import { logVisitorAction, recordVisitorLogin, setStoredVisitorName } from "../lib/telemetry";
 import { toImageUrl } from "../lib/url";
-import PrivacyPolicyModal from "./PrivacyPolicyModal";
+import LegalModal from "./LegalModal";
 
 const DRIVE_PRIMARY_LOGO = "https://lh3.googleusercontent.com/d/1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2";
 const DRIVE_THUMB_FALLBACK = "https://drive.google.com/thumbnail?id=1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2&sz=w512";
@@ -14,7 +13,7 @@ export default function WelcomeGate({ onEnter }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState("");
 
   const logoCandidates = useMemo(() => {
     const configured = toImageUrl(content?.site?.logo);
@@ -45,7 +44,7 @@ export default function WelcomeGate({ onEnter }) {
         recordVisitorLogin(trimmed, { forceCount: true }),
         new Promise((resolve) => setTimeout(() => resolve({ name: trimmed }), 2500)),
       ]);
-      const finalName = loginResult?.name || trimmed;
+      const finalName = setStoredVisitorName(loginResult?.name || trimmed);
       logVisitorAction(`Visitor unlocked portfolio with name: ${finalName}`, "login");
       onEnter(finalName);
     } finally {
@@ -113,25 +112,34 @@ export default function WelcomeGate({ onEnter }) {
           </button>
         </form>
 
-        {/* Legal links at end of entry screen */}
+        {/* Legal links at end of entry screen (open in modals; the site itself stays gated) */}
         <div className="welcome-gate-footer">
           <button
             type="button"
             className="welcome-gate-privacy-link"
-            onClick={() => setPrivacyOpen(true)}
+            onClick={() => setLegalOpen("privacy")}
           >
             Privacy Policy
           </button>
           <span className="welcome-gate-legal-sep" aria-hidden="true">
             ·
           </span>
-          <Link to="/terms" className="welcome-gate-privacy-link">
+          <button
+            type="button"
+            className="welcome-gate-privacy-link"
+            onClick={() => setLegalOpen("terms")}
+          >
             Terms of Use
-          </Link>
+          </button>
         </div>
       </div>
 
-      <PrivacyPolicyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+      <LegalModal
+        kind={legalOpen || "privacy"}
+        open={Boolean(legalOpen)}
+        onClose={() => setLegalOpen("")}
+        showFullPageLink={false}
+      />
     </div>
   );
 }
