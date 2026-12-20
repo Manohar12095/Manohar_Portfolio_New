@@ -13,6 +13,7 @@ import {
   Film,
   Image as ImageIcon,
   Link2,
+  Mail,
   Plus,
   RefreshCw,
   Search,
@@ -467,7 +468,17 @@ export default function DailyLog() {
             <div className="dailylog-innet-email">
               Account: <strong>{connection?.email || IN_NET_CALENDAR_CONFIG.accountEmail}</strong>
             </div>
+            <p className="dailylog-innet-note">
+              Check the calendar for availability, then send a message to book a call.
+            </p>
             <div className="dailylog-innet-actions">
+              <Link
+                to="/#contact"
+                className="btn btn-outline btn-sm"
+                title="Send a message to request or confirm a call slot"
+              >
+                <Mail size={14} /> Request a call
+              </Link>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"

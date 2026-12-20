@@ -23,7 +23,7 @@ export const site = {
   monogram: "SM",
   logo: "https://drive.google.com/file/d/1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2/view?usp=sharing",
   role: "Full-Stack & Mobile Developer",
-  url: "https://manohar-portfolio-gray.vercel.app",
+  url: "https://manoharportfolio-zeta.vercel.app",
   resumeUrl: "https://drive.google.com/file/d/14OBIbKjybXi0im66UpP8cIiG8ogWRyMO/view?usp=sharing",
   footerNote: "Designed and built by S. Manohar.",
 };

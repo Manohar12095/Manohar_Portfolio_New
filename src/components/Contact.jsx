@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Github,
   Linkedin,
@@ -10,6 +11,7 @@ import {
   ExternalLink,
   Copy,
   Check,
+  CalendarDays,
 } from "lucide-react";
 import { useContent } from "../context/ContentContext";
 import { cleanLink, isPlaceholder } from "../lib/url";
@@ -80,6 +82,42 @@ export default function Contact() {
       setStatus({ state: "error", msg: "Please fill in your name, email and message." });
       return;
     }
+    if (name.length < 2 || name.length > 200) {
+      setStatus({ state: "error", msg: "Please enter a name between 2 and 200 characters." });
+      return;
+    }
+    if (from.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from)) {
+      setStatus({ state: "error", msg: "Please enter a valid email address." });
+      return;
+    }
+    if (message.length < 5 || message.length > 5000) {
+      setStatus({ state: "error", msg: "Please write a message between 5 and 5000 characters." });
+      return;
+    }
+
+    // Basic client-side cooldown to reduce accidental duplicate / spam submissions.
+    const cooldownMs = 30000;
+    const submitKey = "portfolio.contact_last_submit";
+    const releaseCooldown = () => {
+      try {
+        window.localStorage.removeItem(submitKey);
+      } catch {
+        /* storage may be unavailable in private browsing */
+      }
+    };
+    try {
+      const lastSubmit = Number(window.localStorage.getItem(submitKey) || 0);
+      if (lastSubmit && Date.now() - lastSubmit < cooldownMs) {
+        setStatus({
+          state: "error",
+          msg: "Please wait a few seconds before sending another message.",
+        });
+        return;
+      }
+      window.localStorage.setItem(submitKey, String(Date.now()));
+    } catch {
+      /* storage may be unavailable in private browsing */
+    }
 
     setStatus({ state: "sending", msg: "Sending message…" });
 
@@ -148,6 +186,7 @@ export default function Contact() {
             state: "error",
             msg: "Could not send the message directly. Please contact me via WhatsApp or email directly.",
           });
+          releaseCooldown();
         }
       }
       return;
@@ -167,6 +206,7 @@ export default function Contact() {
         state: "error",
         msg: "The contact form is not connected. Please contact via WhatsApp.",
       });
+      releaseCooldown();
     }
   };
 
@@ -360,9 +400,25 @@ export default function Contact() {
 
         {/* Right Column: Contact Form */}
         <form className="form" onSubmit={onSubmit} noValidate>
+          <div className="form-booking-note">
+            <CalendarDays size={18} aria-hidden="true" />
+            <span>
+              Prefer to schedule directly?{" "}
+              <Link to="/dailylog">View my calendar &amp; book a call</Link>.
+            </span>
+          </div>
+
           <label>
             Your name
-            <input name="name" type="text" autoComplete="name" required placeholder="John Doe" />
+            <input
+              name="name"
+              type="text"
+              autoComplete="name"
+              required
+              minLength={2}
+              maxLength={200}
+              placeholder="John Doe"
+            />
           </label>
           <label>
             Your email
@@ -371,6 +427,7 @@ export default function Contact() {
               type="email"
               autoComplete="email"
               required
+              maxLength={320}
               placeholder="john@example.com"
             />
           </label>
@@ -380,6 +437,8 @@ export default function Contact() {
               name="message"
               rows={5}
               required
+              minLength={5}
+              maxLength={5000}
               placeholder="Hi Manohar, I would like to discuss..."
             />
           </label>
@@ -392,6 +451,10 @@ export default function Contact() {
 
           <p className={`form-status is-${status.state}`} role="status" aria-live="polite">
             {status.msg}
+          </p>
+          <p className="form-privacy-note">
+            By sending a message you agree to the <Link to="/privacy">Privacy Policy</Link> and{" "}
+            <Link to="/terms">Terms of Use</Link>.
           </p>
         </form>
       </div>

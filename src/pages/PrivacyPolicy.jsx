@@ -40,9 +40,14 @@ export default function PrivacyPolicy() {
               <a href="mailto:manoharorignal@gmail.com">manoharorignal@gmail.com</a>
             </span>
           </div>
-          <Link to="/" className="btn btn-primary btn-sm">
-            Return to Portfolio
-          </Link>
+          <div className="privacy-page-links">
+            <Link to="/terms" className="privacy-fullpage-link">
+              Terms of Use
+            </Link>
+            <Link to="/" className="btn btn-primary btn-sm">
+              Return to Portfolio
+            </Link>
+          </div>
         </footer>
       </article>
     </main>

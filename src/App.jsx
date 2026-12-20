@@ -22,6 +22,7 @@ const Certificates = lazy(() => import("./pages/Certificates"));
 const PersonalSpace = lazy(() => import("./pages/PersonalSpace"));
 const DailyLog = lazy(() => import("./pages/DailyLog"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
+const Terms = lazy(() => import("./pages/Terms"));
 const AdminApp = lazy(() => import("./admin/AdminApp"));
 
 /** Scrolls to the #section in the URL, or to the top on a new page, and logs SPA route visits. */
@@ -112,17 +113,18 @@ export default function App() {
     );
   }
 
-  // Step 5: Privacy Policy route reachable even before visitorName is entered
-  if (pathname === "/privacy") {
+  // Step 5: Public legal pages are reachable even before visitorName is entered
+  if (pathname === "/privacy" || pathname === "/terms") {
+    const isTerms = pathname === "/terms";
     return (
       <>
         <SEOHead />
         <Suspense fallback={null}>
           <SceneBackground paused={false} />
         </Suspense>
-        <ErrorBoundary title="Could not display Privacy Policy">
+        <ErrorBoundary title={isTerms ? "Could not display Terms of Use" : "Could not display Privacy Policy"}>
           <Suspense fallback={<div className="boot" aria-busy="true" aria-label="Loading page" />}>
-            <PrivacyPolicy />
+            {isTerms ? <Terms /> : <PrivacyPolicy />}
           </Suspense>
         </ErrorBoundary>
       </>
@@ -164,6 +166,7 @@ export default function App() {
               <Route path="/certificates" element={<Certificates />} />
               <Route path="/personal" element={<PersonalSpace />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<Terms />} />
               <Route path="*" element={<Home />} />
             </Routes>
           </Suspense>

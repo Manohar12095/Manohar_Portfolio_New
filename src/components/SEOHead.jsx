@@ -44,8 +44,14 @@ export default function SEOHead() {
     const skillGroups = content?.skillGroups || [];
     const projects = content?.projects?.items || [];
 
-    const baseUrl =
-      (cleanLink(site.url) || window.location.origin || "https://manoharportfolio-zeta.vercel.app").replace(/\/+$/, "");
+    const configuredSiteUrl = cleanLink(import.meta.env.VITE_SITE_URL);
+    const contentSiteUrl = cleanLink(site.url);
+    const baseUrl = (
+      configuredSiteUrl ||
+      contentSiteUrl ||
+      window.location.origin ||
+      "https://manoharportfolio-zeta.vercel.app"
+    ).replace(/\/+$/, "");
     const personName = site.name || "S. Manohar";
     const isPrivate = pathname.startsWith("/admin") || pathname.startsWith("/personal");
 
@@ -72,6 +78,9 @@ export default function SEOHead() {
     } else if (pathname === "/privacy") {
       pageTitle = `Privacy Policy — ${personName}`;
       pageDesc = `Privacy policy for ${personName}'s portfolio website, telemetry, contact messages, and daily logs.`;
+    } else if (pathname === "/terms") {
+      pageTitle = `Terms of Use — ${personName}`;
+      pageDesc = `Terms of use for ${personName}'s portfolio website, including acceptable use, intellectual property, and contact information.`;
     } else if (pathname === "/certificates") {
       pageTitle = `Verified Certificates & Credentials — ${personName}`;
       pageDesc = `Browse verified academic, technical, hackathon, AI, and leadership certificates earned by ${personName}.`;
@@ -88,7 +97,7 @@ export default function SEOHead() {
     upsertLink("apple-touch-icon", resolvedIconUrl);
 
     const canonicalUrl = `${baseUrl}${canonicalPath === "/" ? "/" : canonicalPath}`;
-    const ogImg = toImageUrl(site.logo || hero.photo) || `${baseUrl}/og-image.svg`;
+    const ogImg = `${baseUrl}/og-image.png`;
 
     if (!pathname.startsWith("/admin")) {
       document.title = pageTitle;
@@ -130,12 +139,17 @@ export default function SEOHead() {
       upsertMeta("property", "og:description", pageDesc);
       upsertMeta("property", "og:url", canonicalUrl);
       upsertMeta("property", "og:image", ogImg);
+      upsertMeta("property", "og:image:type", "image/png");
+      upsertMeta("property", "og:image:width", "1200");
+      upsertMeta("property", "og:image:height", "630");
+      upsertMeta("property", "og:image:alt", `${personName} — ${site.role || "Full-Stack & Mobile Developer"}`);
 
       // Twitter / X
       upsertMeta("name", "twitter:card", "summary_large_image");
       upsertMeta("name", "twitter:title", pageTitle);
       upsertMeta("name", "twitter:description", pageDesc);
       upsertMeta("name", "twitter:image", ogImg);
+      upsertMeta("name", "twitter:image:alt", `${personName} Developer Portfolio`);
 
       // Build live Schema.org JSON-LD graph
       const sameAs = [socials.github, socials.linkedin, socials.instagram, socials.youtube]

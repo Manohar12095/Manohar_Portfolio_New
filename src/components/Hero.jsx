@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Download, Mail, Play, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowRight, CalendarDays, Download, Mail, Play, X } from "lucide-react";
 import { useContent } from "../context/ContentContext";
 import { cleanLink, parseVideo, safeUrl } from "../lib/url";
 import SmartImage from "./SmartImage";
@@ -50,6 +51,9 @@ export default function Hero() {
           <a className="btn btn-primary" href="#projects">
             View my projects <ArrowRight size={18} />
           </a>
+          <Link className="btn btn-outline" to="/dailylog">
+            <CalendarDays size={18} /> Book a call
+          </Link>
           <a className="btn btn-outline" href={safeUrl(site.resumeUrl) || undefined} download>
             <Download size={18} /> Download resume
           </a>

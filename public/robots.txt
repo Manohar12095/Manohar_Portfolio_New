@@ -1,9 +1,11 @@
 User-agent: *
 Allow: /
-Allow: /journey/
-Allow: /certificates
+Allow: /dailylog
+Allow: /privacy
+Allow: /terms
 
 Disallow: /admin
 Disallow: /personal
+Disallow: /api/
 
 Sitemap: https://manoharportfolio-zeta.vercel.app/sitemap.xml

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useContent } from "../context/ContentContext";
 import { recordVisitorLogin, logVisitorAction } from "../lib/telemetry";
 import { toImageUrl } from "../lib/url";
@@ -112,7 +113,7 @@ export default function WelcomeGate({ onEnter }) {
           </button>
         </form>
 
-        {/* Privacy Policy Link at end of entry screen */}
+        {/* Legal links at end of entry screen */}
         <div className="welcome-gate-footer">
           <button
             type="button"
@@ -121,6 +122,12 @@ export default function WelcomeGate({ onEnter }) {
           >
             Privacy Policy
           </button>
+          <span className="welcome-gate-legal-sep" aria-hidden="true">
+            ·
+          </span>
+          <Link to="/terms" className="welcome-gate-privacy-link">
+            Terms of Use
+          </Link>
         </div>
       </div>
 

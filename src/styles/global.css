@@ -1963,6 +1963,39 @@ button:disabled {
   color: var(--danger);
 }
 
+.form-booking-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.form-booking-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.form-booking-note a,
+.form-privacy-note a {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.form-privacy-note {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
 .footer {
   position: relative;
   z-index: 1;
@@ -2638,8 +2671,18 @@ button:disabled {
 .welcome-gate-footer {
   margin-top: 18px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: 2px;
   width: 100%;
+}
+
+.welcome-gate-legal-sep {
+  color: #64748b;
+  font-size: 0.88rem;
+  line-height: 1;
+  padding: 6px 0;
 }
 
 .welcome-gate-privacy-link {
@@ -2938,6 +2981,29 @@ button:disabled {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+}
+
+.footer-meta {
+  display: grid;
+  gap: 6px;
+}
+
+.footer-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.footer-legal-links a {
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-legal-links a:hover {
+  color: var(--accent-text);
 }
 
 .ach-certificates-cta {
@@ -6084,6 +6150,31 @@ button:disabled {
   border-top: 1px solid var(--line);
 }
 
+.privacy-page-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.privacy-modal-more {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.privacy-modal-more a {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.terms-effective {
+  margin-top: 8px;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
 /* ==========================================================================
    TEMPORARY WEBSITE CLOSE MODE + 3D ANIMATIONS + 5 BALLS
    ========================================================================== */
@@ -6511,6 +6602,12 @@ button:disabled {
   font-size: 0.88rem;
   color: var(--ink-soft);
   overflow-wrap: anywhere;
+}
+
+.dailylog-innet-note {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
 }
 
 .dailylog-innet-actions {
