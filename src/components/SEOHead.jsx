@@ -53,7 +53,10 @@ export default function SEOHead() {
       "https://manoharportfolio-zeta.vercel.app"
     ).replace(/\/+$/, "");
     const personName = site.name || "S. Manohar";
-    const isPrivate = pathname.startsWith("/admin") || pathname.startsWith("/personal");
+    const routePath = pathname !== "/" ? pathname.replace(/\/+$/, "") || "/" : "/";
+    const isAdminRoute = routePath === "/admin" || routePath.startsWith("/admin/");
+    const isPersonalRoute = routePath === "/personal";
+    const isPrivate = isAdminRoute || isPersonalRoute;
 
     // Determine route-specific title, description & canonical URL
     let pageTitle = settings.seoTitle || `${personName} — ${site.role || "Full-Stack & Mobile Developer"}`;
@@ -61,34 +64,56 @@ export default function SEOHead() {
       settings.seoDescription ||
       hero.intro ||
       `${personName} builds full-stack web apps, Flutter & Kotlin mobile apps, and AI tools.`;
-    let canonicalPath = pathname === "/" ? "/" : pathname;
+    let canonicalPath = routePath;
     let ogType = "website";
+    let isNotFound = false;
+    let routeMatched = false;
 
-    if (pathname.startsWith("/journey/")) {
-      const slug = pathname.replace("/journey/", "").split("/")[0];
+    if (routePath.startsWith("/journey/")) {
+      const slug = routePath.replace("/journey/", "").split("/")[0];
       const card = journeyItems.find((j) => j.slug === slug);
       if (card) {
         pageTitle = `${card.title} — ${personName}`;
         pageDesc = card.intro || card.summary || pageDesc;
         ogType = "article";
+        routeMatched = true;
+      } else {
+        pageTitle = `Journey Not Found — ${personName}`;
+        pageDesc = `The journey page you requested does not exist. Explore ${personName}'s journey, projects, and achievements instead.`;
+        isNotFound = true;
       }
-    } else if (pathname === "/dailylog") {
+    } else if (routePath === "/dailylog") {
       pageTitle = `Daily Logs & Calendar — ${personName}`;
       pageDesc = `Daily development logs, achievements, media, and In-Net Calendar schedule for ${personName}.`;
-    } else if (pathname === "/privacy") {
+      routeMatched = true;
+    } else if (routePath === "/privacy") {
       pageTitle = `Privacy Policy — ${personName}`;
       pageDesc = `Privacy policy for ${personName}'s portfolio website, telemetry, contact messages, and daily logs.`;
-    } else if (pathname === "/terms") {
+      routeMatched = true;
+    } else if (routePath === "/terms") {
       pageTitle = `Terms of Use — ${personName}`;
       pageDesc = `Terms of use for ${personName}'s portfolio website, including acceptable use, intellectual property, and contact information.`;
-    } else if (pathname === "/certificates") {
+      routeMatched = true;
+    } else if (routePath === "/certificates") {
       pageTitle = `Verified Certificates & Credentials — ${personName}`;
       pageDesc = `Browse verified academic, technical, hackathon, AI, and leadership certificates earned by ${personName}.`;
-    } else if (pathname.startsWith("/personal")) {
+      routeMatched = true;
+    } else if (isPersonalRoute) {
       pageTitle = `Personal Vault — ${personName}`;
       pageDesc = "Authorized owner access only.";
-    } else if (pathname.startsWith("/admin")) {
+      routeMatched = true;
+    } else if (isAdminRoute) {
       pageTitle = `Admin Sign In · ${personName}`;
+      routeMatched = true;
+    } else if (routePath === "/") {
+      routeMatched = true;
+    }
+
+    if (!routeMatched && !isNotFound && !isPrivate) {
+      pageTitle = `Page Not Found — ${personName}`;
+      pageDesc = `The page you requested could not be found. Visit ${personName}'s portfolio home instead.`;
+      canonicalPath = "/";
+      isNotFound = true;
     }
 
     const defaultLogoUrl = "https://lh3.googleusercontent.com/d/1fWnkP6jD9UjDpT_j31OX-mVbpHrYFBn2";
@@ -99,7 +124,7 @@ export default function SEOHead() {
     const canonicalUrl = `${baseUrl}${canonicalPath === "/" ? "/" : canonicalPath}`;
     const ogImg = `${baseUrl}/og-image.png`;
 
-    if (!pathname.startsWith("/admin")) {
+    if (!isAdminRoute) {
       document.title = pageTitle;
     }
 
@@ -109,7 +134,9 @@ export default function SEOHead() {
       "robots",
       isPrivate
         ? "noindex, nofollow, noarchive"
-        : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+        : isNotFound
+          ? "noindex, follow"
+          : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     );
 
     if (!isPrivate) {
@@ -151,90 +178,96 @@ export default function SEOHead() {
       upsertMeta("name", "twitter:image", ogImg);
       upsertMeta("name", "twitter:image:alt", `${personName} Developer Portfolio`);
 
-      // Build live Schema.org JSON-LD graph
-      const sameAs = [socials.github, socials.linkedin, socials.instagram, socials.youtube]
-        .map((u) => cleanLink(u))
-        .filter(Boolean);
+      // Build live Schema.org JSON-LD graph (skip for soft-404 pages)
+      if (isNotFound) {
+        document.getElementById("seo-live-schema")?.remove();
+      } else {
+        const sameAs = [socials.github, socials.linkedin, socials.instagram, socials.youtube]
+          .map((u) => cleanLink(u))
+          .filter(Boolean);
 
-      const startupCard = journeyItems.find((j) => j.slug === "startup");
-      const startupOrgs = (startupCard?.businesses || [])
-        .filter((b) => b && b.name)
-        .map((b) => ({
-          "@type": "Organization",
-          name: b.name,
-          description: b.details || b.subName || "",
-          ...(cleanLink(b.website) ? { url: cleanLink(b.website) } : {}),
-          founder: { "@id": `${baseUrl}/#person` },
-        }));
+        const startupCard = journeyItems.find((j) => j.slug === "startup");
+        const startupOrgs = (startupCard?.businesses || [])
+          .filter((b) => b && b.name)
+          .map((b) => ({
+            "@type": "Organization",
+            name: b.name,
+            description: b.details || b.subName || "",
+            ...(cleanLink(b.website) ? { url: cleanLink(b.website) } : {}),
+            founder: { "@id": `${baseUrl}/#person` },
+          }));
 
-      const projectList = projects
-        .filter((p) => p && p.title && !p.title.startsWith("["))
-        .slice(0, 12)
-        .map((p, idx) => ({
-          "@type": "ListItem",
-          position: idx + 1,
-          item: {
-            "@type": "SoftwareApplication",
-            name: p.title,
-            description: p.description || "",
-            applicationCategory: p.category || "DeveloperApplication",
-            ...(cleanLink(p.links?.live) || cleanLink(p.links?.github)
-              ? { url: cleanLink(p.links?.live) || cleanLink(p.links?.github) }
-              : {}),
-          },
-        }));
+        const projectList = projects
+          .filter((p) => p && p.title && !p.title.startsWith("["))
+          .slice(0, 12)
+          .map((p, idx) => ({
+            "@type": "ListItem",
+            position: idx + 1,
+            item: {
+              "@type": "SoftwareApplication",
+              name: p.title,
+              description: p.description || "",
+              applicationCategory: p.category || "DeveloperApplication",
+              ...(cleanLink(p.links?.live) || cleanLink(p.links?.github)
+                ? { url: cleanLink(p.links?.live) || cleanLink(p.links?.github) }
+                : {}),
+            },
+          }));
 
-      const jsonLd = {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "Person",
-            "@id": `${baseUrl}/#person`,
-            name: personName,
-            url: `${baseUrl}/`,
-            jobTitle: site.role || "Full-Stack & Mobile Developer",
-            description: pageDesc,
-            image: ogImg,
-            sameAs,
-            knowsAbout: allSkills,
-          },
-          {
-            "@type": "WebSite",
-            "@id": `${baseUrl}/#website`,
-            name: `${personName} Portfolio`,
-            url: `${baseUrl}/`,
-            publisher: { "@id": `${baseUrl}/#person` },
-          },
-          {
-            "@type": "WebPage",
-            "@id": `${canonicalUrl}#webpage`,
-            url: canonicalUrl,
-            name: pageTitle,
-            description: pageDesc,
-            isPartOf: { "@id": `${baseUrl}/#website` },
-            about: { "@id": `${baseUrl}/#person` },
-          },
-          ...(projectList.length > 0
-            ? [
-                {
-                  "@type": "ItemList",
-                  name: `${personName} Featured Projects`,
-                  itemListElement: projectList,
-                },
-              ]
-            : []),
-          ...startupOrgs,
-        ],
-      };
+        const jsonLd = {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Person",
+              "@id": `${baseUrl}/#person`,
+              name: personName,
+              url: `${baseUrl}/`,
+              jobTitle: site.role || "Full-Stack & Mobile Developer",
+              description: pageDesc,
+              image: ogImg,
+              sameAs,
+              knowsAbout: allSkills,
+            },
+            {
+              "@type": "WebSite",
+              "@id": `${baseUrl}/#website`,
+              name: `${personName} Portfolio`,
+              url: `${baseUrl}/`,
+              publisher: { "@id": `${baseUrl}/#person` },
+            },
+            {
+              "@type": "WebPage",
+              "@id": `${canonicalUrl}#webpage`,
+              url: canonicalUrl,
+              name: pageTitle,
+              description: pageDesc,
+              isPartOf: { "@id": `${baseUrl}/#website` },
+              about: { "@id": `${baseUrl}/#person` },
+            },
+            ...(projectList.length > 0
+              ? [
+                  {
+                    "@type": "ItemList",
+                    name: `${personName} Featured Projects`,
+                    itemListElement: projectList,
+                  },
+                ]
+              : []),
+            ...startupOrgs,
+          ],
+        };
 
-      let scriptEl = document.getElementById("seo-live-schema");
-      if (!scriptEl) {
-        scriptEl = document.createElement("script");
-        scriptEl.type = "application/ld+json";
-        scriptEl.id = "seo-live-schema";
-        document.head.appendChild(scriptEl);
+        let scriptEl = document.getElementById("seo-live-schema");
+        if (!scriptEl) {
+          scriptEl = document.createElement("script");
+          scriptEl.type = "application/ld+json";
+          scriptEl.id = "seo-live-schema";
+          document.head.appendChild(scriptEl);
+        }
+        scriptEl.textContent = JSON.stringify(jsonLd);
       }
-      scriptEl.textContent = JSON.stringify(jsonLd);
+    } else {
+      document.getElementById("seo-live-schema")?.remove();
     }
   }, [pathname, content]);
 

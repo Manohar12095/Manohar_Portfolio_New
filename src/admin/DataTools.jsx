@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Copy, Database, Download, RotateCcw, ShieldAlert, Upload } from "lucide-react";
 import { useContent } from "../context/ContentContext";
+import { copyText } from "../lib/clipboard";
 
 const MAX_IMPORT = 2 * 1024 * 1024; // 2 MB of text is far more than a portfolio needs
 
@@ -76,7 +77,8 @@ export default function DataTools({ isSuperUser = false }) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(json());
+      const ok = await copyText(json());
+      if (!ok) throw new Error("copy failed");
       setExportMsg({ ok: true, text: "Copied to the clipboard." });
     } catch {
       setExportMsg({ ok: false, text: "This browser blocked copying. Use Download instead." });

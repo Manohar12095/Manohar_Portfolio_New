@@ -3,6 +3,7 @@ import { defaultContent } from "../data/content";
 import { PRESET_THEMES, DEFAULT_THEME_ID, applyTheme, sanitizeTheme } from "../data/themes";
 import { getAdapter } from "../data/store";
 import { coerce, isObj, setIn } from "../lib/shape";
+import { repairMojibakeDeep } from "../lib/text";
 
 /* The one place that holds the site's content and theme.
    - `doc`   is the working copy (what the site shows right now, including unsaved admin edits)
@@ -66,7 +67,7 @@ function mergeRemoteAndOverride(remoteDoc) {
 
 /** Fixes anything wrong in a stored/loaded document so rendering can never crash. */
 function normalize(raw) {
-  const content = coerce(defaultContent, raw?.content);
+  const content = coerce(defaultContent, repairMojibakeDeep(raw?.content));
 
   // Explicitly coerce close-mode settings and dailyLogs structures
   const rawSettings = isObj(raw?.content?.settings) ? raw.content.settings : {};

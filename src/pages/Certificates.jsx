@@ -9,6 +9,7 @@ import { getAdapter } from "../data/store";
 import { getOrCreateSessionId, getStoredVisitorName, logVisitorAction, recordSecurityAlert } from "../lib/telemetry";
 import CertificateCard from "../components/CertificateCard";
 import SmartImage from "../components/SmartImage";
+import { copyText } from "../lib/clipboard";
 
 export default function Certificates() {
   const [certificates, setCertificates] = useState([]);
@@ -145,7 +146,16 @@ export default function Certificates() {
     currentCertId.current = null;
   };
 
-  // Close lightbox on Escape key & arrow keys for page flipping
+  // Lock page scroll while the lightbox is open and close on Escape / arrow keys
+  useEffect(() => {
+    if (!activeCert) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [activeCert]);
+
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "Escape") handleCloseLightbox();
@@ -256,10 +266,11 @@ export default function Certificates() {
     return list;
   }, [certificates, selectedCategory, search, sortBy]);
 
-  const handleCopyActiveLink = () => {
+  const handleCopyActiveLink = async () => {
     if (!activeCert) return;
     const link = activeCert.file_url || activeCert.image_url || window.location.href;
-    navigator.clipboard.writeText(link);
+    const ok = await copyText(link);
+    if (!ok) return;
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };

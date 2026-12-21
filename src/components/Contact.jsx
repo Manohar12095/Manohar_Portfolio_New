@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useContent } from "../context/ContentContext";
 import { cleanLink, isPlaceholder } from "../lib/url";
+import { copyText } from "../lib/clipboard";
 import { getAdapter } from "../data/store";
 
 function WhatsAppIcon({ size = 18, className = "" }) {
@@ -39,11 +40,11 @@ export default function Contact() {
   const [status, setStatus] = useState({ state: "idle", msg: "" });
   const [copiedKey, setCopiedKey] = useState(null);
 
-  const copyToClipboard = (text, key) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    });
+  const copyToClipboard = async (text, key) => {
+    const ok = await copyText(text);
+    if (!ok) return;
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
   };
 
   const primaryEmail =

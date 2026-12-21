@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Download, ExternalLink, Eye, Share2, Check, Lock, Globe, EyeOff, Layers, FileText } from "lucide-react";
 import SmartImage from "./SmartImage";
+import { copyText } from "../lib/clipboard";
 
 export default function CertificateCard({ certificate, onOpenLightbox, onRecordView }) {
   const [copied, setCopied] = useState(false);
@@ -10,10 +11,11 @@ export default function CertificateCard({ certificate, onOpenLightbox, onRecordV
     : [certificate.image_url].filter(Boolean);
   const isMultiPage = allPages.length > 1 || certificate.is_multipage || Boolean(certificate.title && /marksheet|semester|sem|curriculum|transcript|page/i.test(certificate.title));
 
-  const handleCopy = (e) => {
+  const handleCopy = async (e) => {
     e.stopPropagation();
     const link = certificate.image_url || certificate.file_url || window.location.href;
-    navigator.clipboard.writeText(link);
+    const ok = await copyText(link);
+    if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

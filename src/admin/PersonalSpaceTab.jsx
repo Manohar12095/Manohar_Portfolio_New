@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { getAdapter } from "../data/store";
 import SmartImage from "../components/SmartImage";
+import { copyText } from "../lib/clipboard";
 
 // Built-in verified items from Google Drive folder: 1UwaSR7K92uQal80IUJbT4mzNUynwH6nw
 const DEFAULT_PERSONAL_DOCS = [
@@ -177,9 +178,10 @@ export default function PersonalSpaceTab({ currentUserEmail, currentUserRole }) 
     setShowModal(true);
   };
 
-  const handleCopyLink = (item) => {
+  const handleCopyLink = async (item) => {
     const link = item.media_url || `https://drive.google.com/file/d/${item.file_id}/view`;
-    navigator.clipboard.writeText(link);
+    const ok = await copyText(link);
+    if (!ok) return;
     setCopiedId(item.id || item.file_id);
     setTimeout(() => setCopiedId(null), 2000);
   };

@@ -18,6 +18,7 @@ import {
   useDriveConfig,
   useDriveListing,
 } from "./drive";
+import { copyText } from "../lib/clipboard";
 
 const acceptFor = (kind) =>
   kind === "all"
@@ -192,7 +193,11 @@ function Library({ kind = "all", onPick }) {
   async function copy(f) {
     try {
       const link = f.url || driveViewUrl(f.id);
-      await navigator.clipboard.writeText(link);
+      const ok = await copyText(link);
+      if (!ok) {
+        setErr("This browser blocked copying.");
+        return;
+      }
       setCopied(f.id);
       setTimeout(() => setCopied((c) => (c === f.id ? "" : c)), 1600);
     } catch {

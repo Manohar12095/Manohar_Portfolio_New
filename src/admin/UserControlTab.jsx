@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { getAdapter } from "../data/store";
 import { BLOCK_DURATIONS, enforceVisitorBlock, releaseVisitorBlock } from "../lib/blocking";
+import { copyText } from "../lib/clipboard";
 
 export default function UserControlTab({ currentUserEmail, currentUserRole }) {
   const [rolesList, setRolesList] = useState([]);
@@ -110,10 +111,15 @@ export default function UserControlTab({ currentUserEmail, currentUserRole }) {
     }
   };
 
-  const handleCopyCredentials = () => {
+  const handleCopyCredentials = async () => {
     if (!createdCredentials) return;
     const text = `Manohar Portfolio Admin Credentials:\nEmail: ${createdCredentials.email}\nPassword: ${createdCredentials.password}\nRole: ${createdCredentials.role}\nAdmin Portal: ${window.location.origin}/admin`;
-    navigator.clipboard.writeText(text);
+    const ok = await copyText(text);
+    if (!ok) {
+      setStatusMsg("Copying was blocked by this browser. Select the credentials and copy them manually.");
+      setTimeout(() => setStatusMsg(""), 4000);
+      return;
+    }
     setCopiedCreds(true);
     setTimeout(() => setCopiedCreds(false), 2500);
   };

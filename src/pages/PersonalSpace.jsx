@@ -15,6 +15,7 @@ import { recordSecurityAlert, recordVisitorLogin } from "../lib/telemetry";
 import SmartImage from "../components/SmartImage";
 import VideoSurface from "../components/VideoSurface";
 import { uploadToCloudStorage } from "../lib/cloudStorage";
+import { copyText } from "../lib/clipboard";
 
 function extractDriveId(url) {
   if (!url) return null;
@@ -208,16 +209,28 @@ export default function PersonalSpace() {
 
   const handleLockAndSignOut = async () => {
     endSession();
+    // Hide private data immediately, then finish revoking the remote session.
+    setViewingItem(null);
+    setEditorOpen(false);
+    setItems([]);
+    setPrivateCerts([]);
+    setAuthEmail("");
+    setCopiedText(false);
+    setAuthState("login");
+    try {
+      window.sessionStorage.removeItem("portfolio.super_user");
+      window.sessionStorage.removeItem("portfolio.auth_email");
+      window.sessionStorage.removeItem("portfolio.auth_role");
+      window.localStorage.removeItem("portfolio.super_user");
+    } catch {
+      /* ignore */
+    }
     try {
       if (typeof adapter?.signOut === "function") await adapter.signOut();
       if (supabase?.auth) await supabase.auth.signOut();
     } catch {
       /* ignore */
     }
-    setItems([]);
-    setPrivateCerts([]);
-    setAuthEmail("");
-    setAuthState("login");
   };
 
   // Open editor for creating a new text document or note
@@ -992,8 +1005,9 @@ export default function PersonalSpace() {
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
-                      onClick={() => {
-                        navigator.clipboard.writeText(viewingItem.content || "");
+                      onClick={async () => {
+                        const ok = await copyText(viewingItem.content || "");
+                        if (!ok) return;
                         setCopiedText(true);
                         setTimeout(() => setCopiedText(false), 2000);
                       }}
