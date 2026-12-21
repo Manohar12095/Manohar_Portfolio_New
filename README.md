@@ -10,6 +10,3 @@ Visit at : manoharportfolio-zeta.vercel.app
 
 A modern, high-performance 3D developer portfolio and administrative content management suite built with **React 18 + Vite + Three.js + Supabase**. Featuring real-time visitor telemetry, a 3-tier behavioral intrusion detection system, verified multi-page credentials catalog, confidential personal vault, and an 18-tab administration dashboard.
 
-
-## 📖 Architecture & Changelog Manual
-For deep architectural details, database schemas, and upgrade instructions, see **[`CHANGELOG.md`](./CHANGELOG.md)**.
